@@ -53,6 +53,52 @@ function defaultDbPath() {
   return new URL("../../data/pharmacy-pricing.sqlite", import.meta.url).pathname;
 }
 
+/**
+ * DDL for the pharmacy pricing schema, kept as individual statements so each
+ * one is a discrete step of the migration transaction (and easy to test).
+ * Order matters: prices references drugs and pharmacies.
+ */
+export const MIGRATION_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS pharmacies (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    distance_miles REAL NOT NULL CHECK (distance_miles >= 0)
+  )`,
+  `CREATE TABLE IF NOT EXISTS drugs (
+    name TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    default_dosage TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS prices (
+    drug_name TEXT NOT NULL REFERENCES drugs(name) ON DELETE CASCADE,
+    pharmacy_id TEXT NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+    price REAL NOT NULL CHECK (price > 0),
+    PRIMARY KEY (drug_name, pharmacy_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_prices_drug_name ON prices(drug_name)`,
+  `CREATE INDEX IF NOT EXISTS idx_prices_pharmacy_id ON prices(pharmacy_id)`,
+] as const;
+
+/**
+ * Apply the schema in a single explicit transaction, matching seedIfEmpty().
+ * SQLite DDL is transactional: unlike MySQL, a process killed after the first
+ * CREATE TABLE leaves no partial schema as long as the statements are wrapped
+ * in BEGIN/COMMIT. ROLLBACK on any failure keeps the store either fully
+ * migrated or completely untouched.
+ */
+export function runMigrations(db: any): void {
+  db.exec("BEGIN");
+  try {
+    for (const statement of MIGRATION_STATEMENTS) {
+      db.exec(statement);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 export class PharmacyPricingStore {
   private readonly db: any;
 
@@ -69,29 +115,7 @@ export class PharmacyPricingStore {
   }
 
   private migrate() {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS pharmacies (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        distance_miles REAL NOT NULL CHECK (distance_miles >= 0)
-      );
-
-      CREATE TABLE IF NOT EXISTS drugs (
-        name TEXT PRIMARY KEY,
-        display_name TEXT NOT NULL,
-        default_dosage TEXT
-      );
-
-      CREATE TABLE IF NOT EXISTS prices (
-        drug_name TEXT NOT NULL REFERENCES drugs(name) ON DELETE CASCADE,
-        pharmacy_id TEXT NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
-        price REAL NOT NULL CHECK (price > 0),
-        PRIMARY KEY (drug_name, pharmacy_id)
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_prices_drug_name ON prices(drug_name);
-      CREATE INDEX IF NOT EXISTS idx_prices_pharmacy_id ON prices(pharmacy_id);
-    `);
+    runMigrations(this.db);
   }
 
   private seedIfEmpty(seedData: PharmacySeedData) {
