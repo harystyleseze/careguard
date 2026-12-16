@@ -17,21 +17,26 @@ import path from "path";
 import express, { type Express } from "express";
 import { pathToFileURL } from "url";
 import { applyX402Middleware, NETWORK, OZ_FACILITATOR_URL } from "../../shared/x402-middleware.ts";
+import { sanitizeUserString } from "../../shared/sanitize.ts";
 import { createCorsMiddleware } from "../../shared/cors.ts";
 import { applySecurityMiddleware } from "../../shared/security-middleware.ts";
+import { createPharmacyAdminAuth } from "../../shared/pharmacy-admin-auth.ts";
 import { logger } from "../../shared/logger.ts";
-import { requestContextMiddleware } from "../../shared/request-context.ts";
-import { requestLoggerMiddleware } from "../../shared/request-logger.ts";
-import { pharmacyUnknownDrugTotal } from "../../shared/metrics.ts";
+import { requestLifecycleMiddleware } from "../../shared/request-lifecycle.ts";
+import { createJsonBodyErrorHandler } from "../../shared/json-body-error.ts";
+import { metricsHandler, pharmacyUnknownDrugTotal } from "../../shared/metrics.ts";
 import type { PharmacyPricingStore } from "./db.ts";
 import { createPharmacyPricingStore } from "./db.ts";
 import { resolveRequestedDosage } from "./dosage.ts";
+import { PRICING_DATABASE, getPharmacyPrices, getAvailableDrugs, DEFAULT_ZIP_CODE } from "../../shared/pharmacy-pricing.ts";
 import {
+  buildNoPricesFoundResponse,
   buildCompareResponse,
   DrugRecordSchema,
   PharmacyCompareQuerySchema,
   PharmacyPriceSchema,
   PharmacyRecordSchema,
+  X402_PROTOCOL_PRICE,
 } from "./logic.ts";
 import type {
   DrugRecordInput,
@@ -40,8 +45,13 @@ import type {
   PharmacyRecordInput,
 } from "./logic.ts";
 
-const PORT = parseInt(process.env.PHARMACY_API_PORT || "3001");
-const PAY_TO = process.env.PHARMACY_1_PUBLIC_KEY;
+const PORT = parseInt(process.env.PHARMACY_API_PORT || "3001", 10);
+
+function validateStartup() {
+  const payTo = process.env.PHARMACY_1_PUBLIC_KEY;
+  if (!payTo) throw new Error("PHARMACY_1_PUBLIC_KEY required in .env");
+  return payTo;
+}
 
 export interface PharmacyAppOptions {
   payTo: string;
@@ -50,33 +60,8 @@ export interface PharmacyAppOptions {
   enablePayments?: boolean;
 }
 
-function createAdminMiddleware(adminToken?: string) {
-  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (!adminToken) {
-      res.status(503).json({ error: "PHARMACY_ADMIN_TOKEN not configured" });
-      return;
-    }
-
-    const auth = req.headers.authorization;
-    if (!auth?.startsWith("Bearer ")) {
-      res
-        .status(401)
-        .setHeader("WWW-Authenticate", "Bearer")
-        .json({ error: "Missing admin token" });
-      return;
-    }
-
-    if (auth.slice("Bearer ".length) !== adminToken) {
-      res.status(403).json({ error: "Invalid admin token" });
-      return;
-    }
-
-    next();
-  };
-}
-
-function sendCrudNotFound(res: express.Response, message: string) {
-  res.status(404).json({ error: message });
+function sendCrudNotFound(res: express.Response, message: string, code: string = "NOT_FOUND") {
+  res.status(404).json({ error: message, code });
 }
 
 export function createPharmacyApp(options: PharmacyAppOptions) {
@@ -88,8 +73,7 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
   applySecurityMiddleware(app);
   app.use(createCorsMiddleware());
   app.use(express.json({ limit: process.env.JSON_BODY_LIMIT ?? "20kb" }));
-  app.use(requestContextMiddleware());
-  app.use(requestLoggerMiddleware());
+  app.use(requestLifecycleMiddleware());
 
   app.get("/", (_req, res) => {
     res.json({
@@ -104,6 +88,10 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       drugCount: pricingStore.getDrugCount(),
     });
   });
+
+  // Prometheus metrics for standalone mode — shares the registry (and
+  // METRICS_TOKEN gating) with the unified server via shared/metrics.ts.
+  app.get("/metrics", metricsHandler());
 
   app.get("/pharmacy/drugs", (_req, res) => {
     const drugs = pricingStore.listDrugs();
@@ -127,25 +115,44 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
           scheme: "exact",
           network: NETWORK,
           payTo: options.payTo,
-          price: "$0.002",
+          price: X402_PROTOCOL_PRICE,
         },
-        description: "Pharmacy price comparison query — $0.002 USDC",
+        description: `Pharmacy price comparison query — ${X402_PROTOCOL_PRICE} USDC`,
       },
     });
   }
 
-  const requireAdmin = createAdminMiddleware(adminToken);
+  const requireAdmin = createPharmacyAdminAuth(adminToken);
 
   app.post("/pharmacy/drugs", requireAdmin, (req, res) => {
     const parsedBody = DrugRecordSchema.safeParse(req.body);
     if (!parsedBody.success) {
       res.status(400).json({
         error: parsedBody.error.issues[0]?.message ?? "Invalid drug payload",
+        code: "VALIDATION_INVALID_INPUT",
       });
       return;
     }
 
-    const drug = pricingStore.upsertDrug(parsedBody.data as DrugRecordInput);
+    const payload = parsedBody.data as DrugRecordInput;
+    const sanitizedName = sanitizeUserString(payload.name);
+    const sanitizedDisplayName = payload.displayName !== undefined
+      ? sanitizeUserString(payload.displayName)
+      : undefined;
+
+    if (!sanitizedName) {
+      res.status(400).json({
+        error: "Drug name must contain safe characters",
+        code: "VALIDATION_INVALID_INPUT",
+      });
+      return;
+    }
+
+    const drug = pricingStore.upsertDrug({
+      ...payload,
+      name: sanitizedName,
+      displayName: sanitizedDisplayName,
+    });
     res.status(201).json({ drug });
   });
 
@@ -160,11 +167,30 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
     if (!parsedBody.success) {
       res.status(400).json({
         error: parsedBody.error.issues[0]?.message ?? "Invalid drug payload",
+        code: "VALIDATION_INVALID_INPUT",
       });
       return;
     }
 
-    const drug = pricingStore.upsertDrug(parsedBody.data as DrugRecordInput);
+    const payload = parsedBody.data as DrugRecordInput;
+    const sanitizedName = sanitizeUserString(payload.name);
+    const sanitizedDisplayName = payload.displayName !== undefined
+      ? sanitizeUserString(payload.displayName)
+      : undefined;
+
+    if (!sanitizedName) {
+      res.status(400).json({
+        error: "Drug name must contain safe characters",
+        code: "VALIDATION_INVALID_INPUT",
+      });
+      return;
+    }
+
+    const drug = pricingStore.upsertDrug({
+      ...payload,
+      name: sanitizedName,
+      displayName: sanitizedDisplayName,
+    });
     res.json({ drug });
   });
 
@@ -173,7 +199,7 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       ? req.params.drugName[0]
       : req.params.drugName;
     if (!pricingStore.deleteDrug(drugName)) {
-      sendCrudNotFound(res, `Drug not found: ${drugName}`);
+      sendCrudNotFound(res, `Drug not found: ${drugName}`, "NOT_FOUND_DRUG");
       return;
     }
 
@@ -186,13 +212,25 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       res.status(400).json({
         error:
           parsedBody.error.issues[0]?.message ?? "Invalid pharmacy payload",
+        code: "VALIDATION_INVALID_INPUT",
       });
       return;
     }
 
-    const pharmacy = pricingStore.upsertPharmacy(
-      parsedBody.data as PharmacyRecordInput,
-    );
+    const payload = parsedBody.data as PharmacyRecordInput;
+    const sanitizedName = sanitizeUserString(payload.name);
+    if (!sanitizedName) {
+      res.status(400).json({
+        error: "Pharmacy name must contain safe characters",
+        code: "VALIDATION_INVALID_INPUT",
+      });
+      return;
+    }
+
+    const pharmacy = pricingStore.upsertPharmacy({
+      ...payload,
+      name: sanitizedName,
+    });
     res.status(201).json({ pharmacy });
   });
 
@@ -208,13 +246,25 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       res.status(400).json({
         error:
           parsedBody.error.issues[0]?.message ?? "Invalid pharmacy payload",
+        code: "VALIDATION_INVALID_INPUT",
       });
       return;
     }
 
-    const pharmacy = pricingStore.upsertPharmacy(
-      parsedBody.data as PharmacyRecordInput,
-    );
+    const payload = parsedBody.data as PharmacyRecordInput;
+    const sanitizedName = sanitizeUserString(payload.name);
+    if (!sanitizedName) {
+      res.status(400).json({
+        error: "Pharmacy name must contain safe characters",
+        code: "VALIDATION_INVALID_INPUT",
+      });
+      return;
+    }
+
+    const pharmacy = pricingStore.upsertPharmacy({
+      ...payload,
+      name: sanitizedName,
+    });
     res.json({ pharmacy });
   });
 
@@ -223,7 +273,7 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       ? req.params.pharmacyId[0]
       : req.params.pharmacyId;
     if (!pricingStore.deletePharmacy(pharmacyId)) {
-      sendCrudNotFound(res, `Pharmacy not found: ${pharmacyId}`);
+      sendCrudNotFound(res, `Pharmacy not found: ${pharmacyId}`, "NOT_FOUND_PHARMACY");
       return;
     }
 
@@ -236,14 +286,17 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       res.status(400).json({
         error:
           parsedBody.error.issues[0]?.message ?? "Invalid pharmacy price payload",
+        code: "VALIDATION_INVALID_INPUT",
       });
       return;
     }
 
     try {
-      const price = pricingStore.upsertPrice(
-        parsedBody.data as PharmacyPriceInput,
-      );
+      const payload = parsedBody.data as PharmacyPriceInput;
+      const price = pricingStore.upsertPrice({
+        ...payload,
+        drug: sanitizeUserString(payload.drug),
+      });
       res.json({ price });
     } catch (error) {
       const message =
@@ -257,48 +310,58 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       drug: req.query.drug,
       dosage: req.query.dosage,
       zip: req.query.zip,
+      recipient: req.query.recipient,
+      recipient_id: req.query.recipient_id,
+      recipientId: req.query.recipientId,
     });
     if (!parsedQuery.success) {
       res.status(400).json({
         error:
           parsedQuery.error.issues[0]?.message ?? "Invalid pharmacy query parameters",
+        code: "VALIDATION_INVALID_INPUT",
       });
       return;
     }
 
     const query = parsedQuery.data as any;
     const drug = query.drug.trim().toLowerCase();
-    const dosage = resolveRequestedDosage(drug, query.dosage);
+    const recipient =
+      query.recipient ||
+      query.recipient_id ||
+      query.recipientId ||
+      (req.headers["x-recipient-id"] as string | undefined);
+    const dosage = resolveRequestedDosage(drug, query.dosage, recipient);
 
     try {
       const prices = pricingStore.getPrices(drug);
-      if (prices.length === 0) {
-        pharmacyUnknownDrugTotal.inc({ drug });
-        res.status(404).json({ ok: false, reason: "NO_PRICES_FOUND" });
-        return;
-      }
+      const isFallbackZip = Boolean(query.zip && query.zip !== DEFAULT_ZIP_CODE);
+      const usedZipCode = isFallbackZip ? DEFAULT_ZIP_CODE : (query.zip || DEFAULT_ZIP_CODE);
+
       res.json(
         buildCompareResponse({
           drug,
           dosage,
           zip: query.zip,
+          usedZipCode,
+          isFallbackZip,
           payTo: options.payTo,
           network: NETWORK,
           prices,
+          protocolPrice: X402_PROTOCOL_PRICE,
         }),
       );
     } catch (error) {
       pharmacyUnknownDrugTotal.inc({ drug });
-      res.status(404).json({ ok: false, reason: "NO_PRICES_FOUND" });
+      res.status(404).json(buildNoPricesFoundResponse(drug));
     }
   });
 
-  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (err.type === "entity.too.large") {
-      return res.status(413).json({ error: "Request body too large", limit: err.limit });
-    }
-    next(err);
-  });
+  app.use(
+    createJsonBodyErrorHandler({
+      code: "INVALID_JSON_BODY",
+      includeDetails: true,
+    }),
+  );
 
   app.get("/ready", (_req, res) => {
     if (isDraining) {
@@ -317,44 +380,66 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
   };
 }
 
-export const defaultPharmacyApp: ReturnType<typeof createPharmacyApp> | undefined = PAY_TO
-  ? createPharmacyApp({ payTo: PAY_TO })
-  : undefined;
-
 const entrypointUrl = process.argv[1]
   ? pathToFileURL(path.resolve(process.argv[1])).href
   : "";
 
-if (import.meta.url === entrypointUrl) {
-  if (!PAY_TO) {
-    throw new Error("PHARMACY_1_PUBLIC_KEY required in .env");
-  }
+let defaultPharmacyApp: ReturnType<typeof createPharmacyApp> | undefined;
 
-  const startedApp = defaultPharmacyApp ?? createPharmacyApp({ payTo: PAY_TO });
+export function getDefaultPharmacyApp(): ReturnType<typeof createPharmacyApp> {
+  if (defaultPharmacyApp === undefined) {
+    throw new Error("Pharmacy app not initialized. Must call from entrypoint.");
+  }
+  return defaultPharmacyApp;
+}
+
+/**
+ * Wire up a SIGTERM handler that:
+ *   1. Stops accepting new connections (`setDraining`).
+ *   2. Waits for the HTTP server to drain (`server.close`).
+ *   3. Closes the SQLite pricing-store handle (`pricingStore.close`).
+ *   4. Exits cleanly, or force-exits after `timeoutMs` if draining stalls.
+ *
+ * Exported so tests can call it without forking a child process.
+ */
+export function registerSigterm(
+  pharmApp: ReturnType<typeof createPharmacyApp>,
+  server: ReturnType<typeof pharmApp.app.listen>,
+  timeoutMs = 30_000,
+): void {
+  process.on("SIGTERM", () => {
+    logger.info("SIGTERM received. Draining server...");
+    pharmApp.setDraining(true);
+    server.close(() => {
+      pharmApp.pricingStore.close();
+      logger.info("Server and pricing store closed. Exiting process.");
+      process.exit(0);
+    });
+    setTimeout(() => {
+      logger.error("Graceful shutdown timeout. Forcing exit.");
+      process.exit(1);
+    }, timeoutMs);
+  });
+}
+
+if (import.meta.url === entrypointUrl) {
+  const payTo = validateStartup();
+  defaultPharmacyApp = createPharmacyApp({ payTo });
+  const startedApp = defaultPharmacyApp;
   const server = startedApp.app.listen(PORT, () => {
     logger.info(
       {
         port: PORT,
         network: NETWORK,
         facilitator: OZ_FACILITATOR_URL,
-        payTo: PAY_TO,
+        payTo,
         provider: "sqlite",
         drugCount: startedApp.pricingStore.getDrugCount(),
+        availableDrugs: getAvailableDrugs(),
       },
       "Pharmacy Price API started",
     );
   });
 
-  process.on("SIGTERM", () => {
-    logger.info("SIGTERM received. Draining server...");
-    startedApp.setDraining(true);
-    server.close(() => {
-      logger.info("Server closed. Exiting process.");
-      process.exit(0);
-    });
-    setTimeout(() => {
-      logger.error("Graceful shutdown timeout. Forcing exit.");
-      process.exit(1);
-    }, 30000);
-  });
+  registerSigterm(startedApp, server);
 }

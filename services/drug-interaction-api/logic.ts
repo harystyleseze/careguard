@@ -75,37 +75,51 @@ export const INTERACTIONS: Interaction[] = [
   },
 ];
 
-export const NORMALIZED_INTERACTIONS = INTERACTIONS.map((interaction) => ({
-  ...interaction,
-  drugs: [
-    interaction.drugs[0].toLowerCase(),
-    interaction.drugs[1].toLowerCase(),
-  ] as [string, string],
-}));
+function interactionKey(first: string, second: string): string {
+  return first < second ? `${first}\u0000${second}` : `${second}\u0000${first}`;
+}
+
+/** Build once when a dataset is loaded; lookups are O(1) per medication pair. */
+export function buildInteractionIndex(
+  interactions: readonly Interaction[],
+): ReadonlyMap<string, Interaction> {
+  const index = new Map<string, Interaction>();
+  for (const interaction of interactions) {
+    const first = interaction.drugs[0].toLowerCase().trim();
+    const second = interaction.drugs[1].toLowerCase().trim();
+    index.set(interactionKey(first, second), {
+      ...interaction,
+      drugs: [first, second],
+    });
+  }
+  return index;
+}
+
+export const INTERACTION_INDEX = buildInteractionIndex(INTERACTIONS);
 
 export const DrugInteractionsQuerySchema = z
   .object({
     meds: delimitedFreeTextListSchema("meds"),
   })
   .strict()
-  .refine(
-    ({ meds }) => meds.length >= 2,
-    "Need at least 2 medications",
-  )
+  // A single medication can't have a pairwise interaction, but that's not
+  // malformed input — checkInteractions() already returns an empty
+  // interactions array for a length-1 list, so let it through rather than
+  // erroring.
   .transform(({ meds }) => ({ medications: meds }));
 
 export type DrugInteractionsQuery = z.infer<typeof DrugInteractionsQuerySchema>;
 
-function sortPairsBySeverity(pairs: any[]) {
-  const severityOrder: Record<string, number> = {
-    severe: 0,
-    moderate: 1,
-    mild: 2,
-  };
+const SEVERITY_ORDER: Record<string, number> = {
+  severe: 0,
+  moderate: 1,
+  mild: 2,
+};
 
-  return pairs.sort((left, right) => {
+export function sortPairsBySeverity(pairs: any[]) {
+  return [...pairs].sort((left, right) => {
     const severityDiff =
-      (severityOrder[left.severity] ?? 3) - (severityOrder[right.severity] ?? 3);
+      (SEVERITY_ORDER[left.severity] ?? 3) - (SEVERITY_ORDER[right.severity] ?? 3);
     if (severityDiff !== 0) {
       return severityDiff;
     }
@@ -116,7 +130,19 @@ function sortPairsBySeverity(pairs: any[]) {
   });
 }
 
-export function checkInteractions(medications: string[]) {
+function toTitleCase(s: string): string {
+  return s
+    .trim()
+    .toLowerCase()
+    .replace(/(^|[\s-])(\p{L})/gu, (_match, separator: string, letter: string) =>
+      separator + letter.toUpperCase(),
+    );
+}
+
+export function checkInteractions(
+  medications: string[],
+  interactionIndex: ReadonlyMap<string, Interaction> = INTERACTION_INDEX,
+) {
   const normalizedMedications = medications.map((medication) =>
     medication.toLowerCase().trim(),
   );
@@ -130,22 +156,17 @@ export function checkInteractions(medications: string[]) {
 
   for (let left = 0; left < normalizedMedications.length; left++) {
     for (let right = left + 1; right < normalizedMedications.length; right++) {
-      for (const interaction of NORMALIZED_INTERACTIONS) {
-        const [first, second] = interaction.drugs;
-        if (
-          (normalizedMedications[left] === first &&
-            normalizedMedications[right] === second) ||
-          (normalizedMedications[left] === second &&
-            normalizedMedications[right] === first)
-        ) {
-          found.push({
-            drug1: medications[left],
-            drug2: medications[right],
-            severity: interaction.severity,
-            description: interaction.description,
-            recommendation: interaction.recommendation,
-          });
-        }
+      const interaction = interactionIndex.get(
+        interactionKey(normalizedMedications[left], normalizedMedications[right]),
+      );
+      if (interaction) {
+        found.push({
+          drug1: toTitleCase(medications[left]),
+          drug2: toTitleCase(medications[right]),
+          severity: interaction.severity,
+          description: interaction.description,
+          recommendation: interaction.recommendation,
+        });
       }
     }
   }
@@ -158,7 +179,7 @@ export function checkInteractions(medications: string[]) {
   ).length;
 
   return {
-    medications,
+    medications: medications.map(toTitleCase),
     interactionCount: found.length,
     severeCount,
     moderateCount,

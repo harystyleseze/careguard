@@ -1,0 +1,426 @@
+# CareGuard Prometheus Alerting Rules — Issue #774
+#
+# Alert rules covering key failure conditions observed through the metrics
+# defined in shared/metrics.ts.  Grouped by subsystem for readability.
+#
+# Validate with:
+#   promtool check rules docker/prometheus/rules.yml
+#
+# Threshold rationale is documented inline for each alert.
+# Runbooks are linked via the runbook_url annotation.
+#
+# Cross-linked: docker/prometheus/prometheus.yml (rule_files section),
+#               docs/observability/slo.md (SLO targets these alerts enforce).
+
+groups:
+  # -------------------------------------------------------------------------
+  # Agent run failures
+  # -------------------------------------------------------------------------
+  - name: careguard-agent-runs
+    rules:
+      - alert: AgentRunErrorRateHigh
+        # Fire when more than 5 % of agent runs are failing over the last 5 min.
+        # Threshold rationale: SLO target is ≥ 99 % success (slo.md). A 5 %
+        # error rate burns the monthly error budget in ~6 hours, so fast detection
+        # is warranted. Pair with the 1-hour window (below) to avoid paging on
+        # short spikes.
+        expr: careguard:agent_run_error:ratio_rate5m > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent run error rate is above 5 % (5 m window)"
+          description: >
+            {{ $value | humanizePercentage }} of agent runs are failing.
+            Check agent logs for LLM errors, tool timeouts, or policy blocks.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+      - alert: AgentRunErrorRateCritical
+        # Fire when more than 10 % of agent runs fail over the last 1 hour.
+        # At 10 % the monthly SLO error budget is exhausted in ~3 hours.
+        expr: careguard:agent_run_error:ratio_rate1h > 0.10
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Agent run error rate is above 10 % (1 h window)"
+          description: >
+            {{ $value | humanizePercentage }} of agent runs are failing over the
+            past hour. Immediate investigation required.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+      - alert: AgentIterationLimitBreached
+        # Fire when agents are consistently hitting the iteration cap.
+        # This indicates runaway LLM loops; each hit wastes tokens and blocks
+        # the queue. Even one per 5 min is unusual and worth investigating.
+        expr: rate(agent_iteration_limit_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent runs are hitting the iteration limit"
+          description: >
+            {{ $value }} iteration-limit hits per second in the last 5 min.
+            The LLM may be looping or context may be exhausted.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+  # -------------------------------------------------------------------------
+  # Per-tool failure rates (agent_tool_calls_total) — Issue #956
+  # -------------------------------------------------------------------------
+  - name: careguard-agent-tools
+    rules:
+      - alert: AgentX402ToolErrorRateHigh
+        # Fire when an individual x402-backed tool's error rate exceeds 10 % over
+        # 5 min (with >= 5 calls in the window to avoid paging on single-call noise).
+        # Distinguishes a single failing x402 endpoint from AgentRunErrorRateHigh
+        # and links to the OZ facilitator / x402 runbook.
+        expr: |
+          (
+            sum by (tool) (rate(agent_tool_calls_total{tool=~"compare_pharmacy_prices|audit_medical_bill|check_drug_interactions|pay_for_medication|pay_bill|fetch_and_audit_bill",status="error"}[5m]))
+            /
+            sum by (tool) (rate(agent_tool_calls_total{tool=~"compare_pharmacy_prices|audit_medical_bill|check_drug_interactions|pay_for_medication|pay_bill|fetch_and_audit_bill"}[5m]))
+          ) > 0.10
+          and
+          sum by (tool) (increase(agent_tool_calls_total{tool=~"compare_pharmacy_prices|audit_medical_bill|check_drug_interactions|pay_for_medication|pay_bill|fetch_and_audit_bill"}[5m])) >= 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "x402 tool {{ $labels.tool }} error rate exceeds 10 % (5 m window)"
+          description: >
+            Tool {{ $labels.tool }} is failing {{ $value | humanizePercentage }}
+            of calls over the last 5 min. Check OZ facilitator connectivity and
+            the corresponding x402 endpoint.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/oz-facilitator-outage.md"
+
+      - alert: AgentToolErrorRateHigh
+        # Fire when any non-x402 tool's error rate exceeds 10 % over 5 min
+        # (with >= 5 calls in the window). Uses the bounded low-cardinality `tool`
+        # label set documented in docs/observability/metrics-naming.md.
+        expr: |
+          (
+            sum by (tool) (rate(agent_tool_calls_total{tool!~"compare_pharmacy_prices|audit_medical_bill|check_drug_interactions|pay_for_medication|pay_bill|fetch_and_audit_bill",status="error"}[5m]))
+            /
+            sum by (tool) (rate(agent_tool_calls_total{tool!~"compare_pharmacy_prices|audit_medical_bill|check_drug_interactions|pay_for_medication|pay_bill|fetch_and_audit_bill"}[5m]))
+          ) > 0.10
+          and
+          sum by (tool) (increase(agent_tool_calls_total{tool!~"compare_pharmacy_prices|audit_medical_bill|check_drug_interactions|pay_for_medication|pay_bill|fetch_and_audit_bill"}[5m])) >= 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent tool {{ $labels.tool }} error rate exceeds 10 % (5 m window)"
+          description: >
+            Tool {{ $labels.tool }} is failing {{ $value | humanizePercentage }}
+            of calls over the last 5 min. Check agent logs for tool-specific
+            validation errors, timeouts, or downstream service failures.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+  # -------------------------------------------------------------------------
+  # Stellar transaction failures
+  # -------------------------------------------------------------------------
+  - name: careguard-stellar-tx
+    rules:
+      - alert: StellarTxFailureRateHigh
+        # Fire when more than 2 % of submitted Stellar transactions fail over 5 min.
+        # Threshold rationale: SLO target is ≥ 99.5 % success. At 2 % the monthly
+        # budget is exhausted in ~10 hours — fast page.
+        expr: careguard:stellar_tx_error:ratio_rate5m > 0.02
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Stellar transaction failure rate above 2 % (5 m window)"
+          description: >
+            {{ $value | humanizePercentage }} of Stellar transactions are failing.
+            Check Horizon connectivity and sequence-number contention.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/oz-facilitator-outage.md"
+
+      - alert: StellarTxFailureRateCritical
+        # Fire when more than 5 % of Stellar txs fail over 5 min sustained for 10 min.
+        # At this rate payments to pharmacies and bill payments are broadly broken.
+        expr: careguard:stellar_tx_error:ratio_rate5m > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Stellar transaction failure rate above 5 % (5 m window)"
+          description: >
+            {{ $value | humanizePercentage }} of Stellar transactions are failing
+            over the past 15 min. Payments are broadly degraded.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/oz-facilitator-outage.md"
+
+      - alert: StellarBadSeqRetriesHigh
+        # Sustained bad-sequence retries indicate account sequence contention
+        # (concurrent submitters). > 0.5 retries/s over 10 min warrants a page.
+        expr: rate(stellar_tx_bad_seq_retries_total[5m]) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate of Stellar tx_bad_seq retries"
+          description: >
+            {{ $value | humanize }} retries/s due to sequence-number conflicts.
+            Consider serialising submissions or using a sequence cache.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/oz-facilitator-outage.md"
+
+  # -------------------------------------------------------------------------
+  # Spending policy blocks and payment rejections
+  # -------------------------------------------------------------------------
+  - name: careguard-policy
+    rules:
+      - alert: PolicyBlockRateSustained
+        # Fire when policy blocks are occurring at > 1 per minute sustained for
+        # 10 min. Isolated blocks are normal (limits working correctly); a
+        # sustained rate suggests a misconfigured policy or an agent stuck in
+        # a spend loop.
+        expr: rate(policy_blocks_total[5m]) * 60 > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spending policy is blocking agent actions at an elevated rate"
+          description: >
+            {{ $value | humanize }} policy blocks per minute over the last 5 min.
+            Verify that spending limits are correctly configured and the agent is
+            not looping on a single expensive action.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+      - alert: PaymentRejectionRateSustained
+        # Fire when payments are being rejected at > 1 per minute for 10 min.
+        # Separate from policy_blocks_total — this counter covers downstream
+        # payment-gateway rejections rather than in-process policy enforcement.
+        expr: rate(payment_rejected_total[5m]) * 60 > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Payment rejections are occurring at an elevated rate"
+          description: >
+            {{ $value | humanize }} payment rejections per minute. This may
+            indicate invalid payment credentials, an outage on the payment
+            gateway, or mismatched USDC balances.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/wallet-low.md"
+
+      - alert: AgentTransactionRejectionRateSustained
+        # Fire when > 10 % of agent transactions are rejected over 5 min, sustained
+        # for 10 min.  This metric tracks agent-level transaction outcomes
+        # (completed/pending/rejected) which is broader in scope than
+        # StellarTxFailureRateHigh (watches stellar_tx_submitted_total — raw
+        # network submissions only) and PolicyBlockRateSustained (watches
+        # policy_blocks_total — in-process policy enforcement only).  A
+        # rejected agent transaction can result from either a policy block or
+        # a Stellar network failure, so this alert is the union of those two
+        # failure modes at the agent level.  See metrics-naming.md §3 for the
+        # known scope overlap.
+        expr: |
+          (
+            sum(rate(agent_transactions_total{status="rejected"}[5m]))
+            /
+            sum(rate(agent_transactions_total[5m]))
+          ) > 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent transaction rejection rate above 10 % (5 m window)"
+          description: >
+            {{ $value | humanizePercentage }} of agent transactions are being
+            rejected.  This covers both spending-policy blocks and Stellar
+            network failures — check PolicyBlockRateSustained and
+            StellarTxFailureRateHigh to narrow the cause.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/wallet-low.md"
+
+  # -------------------------------------------------------------------------
+  # Agent spending / budget overruns (#950)
+  # -------------------------------------------------------------------------
+  - name: careguard-spending
+    rules:
+      - alert: AgentSpendingBudgetOverrun
+        # Fire when the hourly spend in any category exceeds a per-category
+        # threshold derived from the monthly budgets in docs/SPENDING-POLICY.md:
+        #   medications:   medicationMonthlyBudget = $300 → $50/hr (17 % of monthly)
+        #   bills:         billMonthlyBudget     = $500 → $200/hr (40 % of monthly)
+        #   service_fees:  API costs ~$0.03/run      → $5/hr (clear runaway signal)
+        # Sustained for 10 min to avoid paging on a single large legitimate
+        # payment (e.g. a $1,000 bill) that briefly spikes the delta.
+        #
+        # agent_spending_usd is a monotonically increasing Gauge (cumulative
+        # spend by category); delta() over a 1 h window gives the spend rate.
+        expr: |
+          delta(agent_spending_usd{category="medications"}[1h]) > 50
+          or
+          delta(agent_spending_usd{category="bills"}[1h]) > 200
+          or
+          delta(agent_spending_usd{category="service_fees"}[1h]) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent spending in category {{ $labels.category }} exceeds budget threshold"
+          description: >
+            Hourly spend for {{ $labels.category }} is above the per-category
+            budget threshold.  This may indicate a runaway agent loop or an
+            unexpected cost spike.  Check the Spending by Category dashboard
+            panel and verify the spending policy limits.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/agent-cost-overrun.md"
+
+  # -------------------------------------------------------------------------
+  # Agent queue depth / saturation
+  # -------------------------------------------------------------------------
+  - name: careguard-queue
+    rules:
+      - alert: AgentQueueDepthHigh
+        # Fire when active concurrent agent runs stay above 5 for 5 min.
+        # Threshold rationale: the default concurrency limit is low (single-digit).
+        # Sustained depth > 5 means the queue is approaching saturation and new
+        # requests will start waiting or being rejected.
+        expr: agent_queue_depth > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent queue depth is high"
+          description: >
+            {{ $value }} agent runs are executing concurrently. New requests may
+            be queued or rejected. Consider scaling horizontally.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+      - alert: AgentQueueSaturated
+        # Fire when waiting jobs > 0 sustained for 5 min — the queue is full
+        # and callers are being made to wait. Any sustained backlog is critical
+        # for a near-real-time caregiver-facing service.
+        expr: agent_waiting_jobs > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Agent queue is saturated — requests are waiting"
+          description: >
+            {{ $value }} agent requests are waiting in the queue. The service
+            is not keeping up with demand. Immediate action required.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+  # -------------------------------------------------------------------------
+  # LLM health
+  # -------------------------------------------------------------------------
+  - name: careguard-llm
+    rules:
+      - alert: AgentLlmErrorRateHigh
+        # Fire when > 1 % of agent runs hit an LLM API error over 5 min.
+        # Threshold rationale: SLO target is ≤ 1 % LLM error rate (slo.md).
+        # Breaching this even briefly means the SLO target is at risk.
+        expr: careguard:agent_llm_error:ratio_rate5m > 0.01
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM API error rate exceeds 1 % SLO target"
+          description: >
+            {{ $value | humanizePercentage }} of agent runs are hitting LLM
+            errors. Check the LLM provider status and API key validity.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/rotate-agent-api-key.md"
+
+      - alert: AgentLlmContextNearExhaustion
+        # Fire when the latest context-usage ratio is above 90 %.
+        # At > 90 % context fill the model may truncate the conversation,
+        # causing unpredictable tool-call behaviour.
+        expr: agent_llm_context_usage_ratio > 0.9
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent LLM context window is nearly full (> 90 %)"
+          description: >
+            Context usage ratio is {{ $value | humanizePercentage }}.
+            The model may start truncating earlier conversation turns,
+            leading to missed context and incorrect decisions.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+  # -------------------------------------------------------------------------
+  # Bill audit guardrails
+  # -------------------------------------------------------------------------
+  - name: careguard-bill-audit
+    rules:
+      - alert: BillAuditOversizedRejectionsSustained
+        # Fire when oversized-bill rejections exceed 1 per minute over 5 min,
+        # sustained for 10 min. Isolated 400s are normal input-size guardrails;
+        # a sustained rate points to either real caregiver bills exceeding
+        # BILL_AUDIT_MAX_ITEMS (default 500) or abuse probing the cap.
+        expr: rate(bill_audit_oversized_rejections_total[5m]) * 60 > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sustained oversized bill-audit rejections (> 1/min)"
+          description: >
+            {{ $value | humanize }} bill-audit requests per minute are being
+            rejected for exceeding BILL_AUDIT_MAX_ITEMS (default 500). Distinguish
+            between legitimate complex caregiver bills (requiring a higher
+            BILL_AUDIT_MAX_ITEMS) and abuse probing the limit (requiring rate
+            limiting) per the runbook.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/tune-audit-thresholds.md"
+
+  # -------------------------------------------------------------------------
+  # Node.js process health (default prom-client metrics)
+  # -------------------------------------------------------------------------
+  - name: careguard-process-health
+    rules:
+      - alert: NodejsEventLoopLagHigh
+        # Fire when mean event-loop lag exceeds 100 ms for 5 min.
+        # Threshold rationale: CPU-bound bill audits or synchronous JSON/crypto
+        # work block the single-threaded event loop and degrade all API routes.
+        expr: nodejs_eventloop_lag_seconds > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node.js event-loop lag exceeds 100 ms"
+          description: >
+            Event-loop lag is {{ $value | humanizeDuration }}. Investigate
+            CPU-heavy handlers, synchronous I/O, or GC pauses stalling requests.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/process-health.md"
+
+      - alert: NodejsHeapUsageHigh
+        # Fire when V8 heap used exceeds 85 % of allocated heap total for 10 min.
+        # Sustained > 85 % indicates rising memory pressure or a leak ahead of
+        # V8 OOM / heavy mark-sweep GC thrashing.
+        expr: (nodejs_heap_size_used_bytes / nodejs_heap_size_total_bytes) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node.js heap usage is above 85 %"
+          description: >
+            V8 heap utilisation is {{ $value | humanizePercentage }}. Check for
+            in-memory cache growth, unclosed streams, or retained closures.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/process-health.md"
+
+      - alert: NodejsResidentMemoryHigh
+        # Fire when process RSS exceeds 512 MiB sustained for 10 min.
+        # Threshold rationale: typical CareGuard container footprint is ~150-250 MiB;
+        # > 512 MiB risks OOMKill on standard 512 MiB-1 GiB Render/Docker tiers.
+        expr: process_resident_memory_bytes > 536870912
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node.js process RSS exceeds 512 MiB"
+          description: >
+            Resident set size is {{ $value | humanize1024 }}B. Inspect heap
+            snapshots and native buffers for memory leaks before OOMKill occurs.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/process-health.md"
+
+      - alert: NodejsGcDurationHigh
+        # Fire when GC consumes > 100 ms/s (10 % of wall-clock time) over 5 min.
+        # Sustained > 10 % GC time causes tail-latency spikes and event-loop stalls.
+        expr: rate(nodejs_gc_duration_seconds_sum[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node.js garbage collection pause rate is high (> 10 %)"
+          description: >
+            GC is consuming {{ $value | humanizePercentage }} of CPU time over
+            the last 5 min. Check allocation rates and heap pressure.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/process-health.md"

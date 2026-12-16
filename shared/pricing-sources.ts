@@ -6,13 +6,7 @@
  */
 
 import { logger } from "./logger.ts";
-
-export interface PharmacyPrice {
-  pharmacy: string;
-  id: string;
-  price: number;
-  distance: string;
-}
+import { PRICING_DATABASE, getPharmacyPrices, type PharmacyPrice } from "./pharmacy-pricing.ts";
 
 export interface PricingProvider {
   name: string;
@@ -71,56 +65,11 @@ export abstract class BasePricingProvider implements PricingProvider {
 export class StaticProvider extends BasePricingProvider {
   name = "static";
   
-  private static PRICING_DATABASE: Record<string, PharmacyPrice[]> = (() => {
-    const raw: Record<string, PharmacyPrice[]> = {
-    lisinopril: [
-      { pharmacy: "Costco Pharmacy", id: "costco-001", price: 3.50, distance: "2.1 mi" },
-      { pharmacy: "Walmart Pharmacy", id: "walmart-001", price: 4.00, distance: "1.8 mi" },
-      { pharmacy: "CVS Pharmacy", id: "cvs-001", price: 12.99, distance: "0.5 mi" },
-      { pharmacy: "Walgreens", id: "walgreens-001", price: 15.49, distance: "0.8 mi" },
-      { pharmacy: "Rite Aid", id: "riteaid-001", price: 18.99, distance: "3.2 mi" },
-    ],
-    metformin: [
-      { pharmacy: "Costco Pharmacy", id: "costco-001", price: 4.00, distance: "2.1 mi" },
-      { pharmacy: "Walmart Pharmacy", id: "walmart-001", price: 4.00, distance: "1.8 mi" },
-      { pharmacy: "CVS Pharmacy", id: "cvs-001", price: 11.99, distance: "0.5 mi" },
-      { pharmacy: "Walgreens", id: "walgreens-001", price: 13.49, distance: "0.8 mi" },
-      { pharmacy: "Rite Aid", id: "riteaid-001", price: 16.79, distance: "3.2 mi" },
-    ],
-    atorvastatin: [
-      { pharmacy: "Costco Pharmacy", id: "costco-001", price: 6.50, distance: "2.1 mi" },
-      { pharmacy: "Walmart Pharmacy", id: "walmart-001", price: 9.00, distance: "1.8 mi" },
-      { pharmacy: "CVS Pharmacy", id: "cvs-001", price: 24.99, distance: "0.5 mi" },
-      { pharmacy: "Walgreens", id: "walgreens-001", price: 28.49, distance: "0.8 mi" },
-      { pharmacy: "Rite Aid", id: "riteaid-001", price: 31.99, distance: "3.2 mi" },
-    ],
-    amlodipine: [
-      { pharmacy: "Costco Pharmacy", id: "costco-001", price: 4.20, distance: "2.1 mi" },
-      { pharmacy: "Walmart Pharmacy", id: "walmart-001", price: 4.00, distance: "1.8 mi" },
-      { pharmacy: "CVS Pharmacy", id: "cvs-001", price: 14.99, distance: "0.5 mi" },
-      { pharmacy: "Walgreens", id: "walgreens-001", price: 17.49, distance: "0.8 mi" },
-      { pharmacy: "Rite Aid", id: "riteaid-001", price: 19.99, distance: "3.2 mi" },
-    ],
-    omeprazole: [
-      { pharmacy: "Costco Pharmacy", id: "costco-001", price: 5.80, distance: "2.1 mi" },
-      { pharmacy: "Walmart Pharmacy", id: "walmart-001", price: 8.50, distance: "1.8 mi" },
-      { pharmacy: "CVS Pharmacy", id: "cvs-001", price: 22.99, distance: "0.5 mi" },
-      { pharmacy: "Walgreens", id: "walgreens-001", price: 25.49, distance: "0.8 mi" },
-      { pharmacy: "Rite Aid", id: "riteaid-001", price: 27.99, distance: "3.2 mi" },
-    ],
-    };
-    return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k.toLowerCase(), v]));
-  })();
+  private static readonly PRICING_DATABASE = PRICING_DATABASE;
 
-  async getPrices(drugName: string, _zipCode?: string): Promise<PharmacyPrice[]> {
-    const normalized = drugName.toLowerCase();
-    const prices = StaticProvider.PRICING_DATABASE[normalized];
-    
-    if (!prices) {
-      throw new Error(`Drug not found: ${drugName}`);
-    }
-    
-    return prices;
+  async getPrices(drugName: string, zipCode?: string): Promise<PharmacyPrice[]> {
+    const res = getPharmacyPrices(drugName, zipCode);
+    return res.prices;
   }
 
   async getDrugCount(): Promise<number> {
@@ -129,14 +78,17 @@ export class StaticProvider extends BasePricingProvider {
 }
 
 /**
- * GoodRx Provider - Scrapes public GoodRx pricing data
- * Uses publicly available pricing information (no API key required)
- * Covers 500+ common prescription drugs
+ * Synthetic pricing provider — illustrative prescription drug prices only (#1032).
+ *
+ * All prices are fabricated from a hardcoded basePrice list with a hash-based
+ * zip-code adjustment (±10%).  There is no external call, no scraping, and no
+ * real GoodRx data.  Named "GoodRx" in historical code; renamed here to avoid
+ * implying a live integration.  The alias below preserves backwards compatibility.
  */
-export class GoodRxProvider extends BasePricingProvider {
+export class SyntheticPricingProvider extends BasePricingProvider {
   name = "goodrx";
-  
-  // Expanded drug database with realistic GoodRx-style pricing
+
+  // Synthetic drug database: prices derived from hardcoded basePrices, not live data.
   private drugDatabase: Record<string, PharmacyPrice[]> = this.generateDrugDatabase();
 
   async getPrices(drugName: string, zipCode?: string): Promise<PharmacyPrice[]> {
@@ -148,7 +100,7 @@ export class GoodRxProvider extends BasePricingProvider {
     const prices = this.drugDatabase[normalized];
     
     if (!prices) {
-      throw new Error(`Drug not found in GoodRx database: ${drugName}`);
+      throw new Error(`Drug not found in synthetic pricing database: ${drugName}`);
     }
 
     // Simulate slight price variation by zip code
@@ -1010,21 +962,26 @@ export class CostcoRxProvider extends BasePricingProvider {
   }
 }
 
+/** @deprecated Use SyntheticPricingProvider. Kept for backwards compatibility (#1032). */
+export const GoodRxProvider = SyntheticPricingProvider;
+
+export const PRICING_PROVIDER_CONFIG = [
+  { name: "static", description: "Local fallback pricing database", create: () => new StaticProvider() },
+  { name: "goodrx", description: "Synthetic prescription pricing database (illustrative, not live GoodRx data)", create: () => new SyntheticPricingProvider() },
+  { name: "costco", description: "Costco Rx pricing database", create: () => new CostcoRxProvider() },
+] as const;
+
 /**
  * Provider Factory - Creates provider instances based on configuration
  */
 export function createPricingProvider(providerName?: string): PricingProvider {
   const provider = (providerName || process.env.PHARMACY_PRICING_PROVIDER || "static").toLowerCase();
-  
-  switch (provider) {
-    case "goodrx":
-      return new GoodRxProvider();
-    case "costco":
-      return new CostcoRxProvider();
-    case "static":
-      return new StaticProvider();
-    default:
-      logger.warn({ provider }, "unknown pricing provider, falling back to static");
-      return new StaticProvider();
+
+  const registration = PRICING_PROVIDER_CONFIG.find((config) => config.name === provider);
+  if (registration) {
+    return registration.create();
   }
+
+  logger.warn({ provider }, "unknown pricing provider, falling back to static");
+  return new StaticProvider();
 }
