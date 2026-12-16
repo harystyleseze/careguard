@@ -30,6 +30,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check generated OpenAPI spec is up to date
+        run: |
+          npm run gen-openapi
+          git diff --exit-code -- docs/openapi.yml
+
       - name: Type check
         run: npx tsc --noEmit -p tsconfig.json && npx tsc --noEmit -p dashboard/tsconfig.json
 

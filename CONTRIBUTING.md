@@ -34,6 +34,10 @@ If you use [nvm](https://github.com/nvm-sh/nvm), running `nvm use` in the projec
 3. Run `npm test` (root) and `cd dashboard && npm test` before pushing
 4. Open a pull request — CI must be green before merge
 
+### OpenAPI specification
+
+When changing service endpoints or their request/response schemas, regenerate the checked-in API specification with `npm run gen-openapi` and include the updated `docs/openapi.yml` in your change. CI runs the same command on every pull request and fails if regeneration changes the committed specification.
+
 ## Dependency Management
 
 Dependencies are kept up to date automatically via [Dependabot](.github/dependabot.yml).
@@ -46,6 +50,8 @@ Dependencies are kept up to date automatically via [Dependabot](.github/dependab
 | npm (dashboard) | `/dashboard` | Weekly (Monday) | patch + minor |
 | GitHub Actions | `/.github/workflows` | Weekly (Monday) | patch + minor |
 | Docker | `/` | Weekly (Monday) | patch + minor |
+
+Dependabot's `github-actions` ecosystem continues to update actions pinned to full commit SHAs by proposing commit-SHA/digest update pull requests. See [Keeping your actions up to date with Dependabot](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/auto-update-actions).
 
 ### Grouped updates
 
