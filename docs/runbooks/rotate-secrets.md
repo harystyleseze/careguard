@@ -103,10 +103,26 @@ Schedule the following in your team's calendar every 3 months:
 | LLM API key | Regenerate in provider console |
 | MPP_SECRET_KEY | `openssl rand -hex 32` and update env |
 | JWT secret (once #10 lands) | Dual-verify rotation |
+| Audit-log tamper game-day drill | Run `npx tsx scripts/drill-audit-tamper.ts` & time detection/lockdown per `docs/runbooks/audit-log-tamper-detected.md` |
 
 **Suggested calendar entry:** `CareGuard secret rotation — Q[1/2/3/4]`
 
 Set a recurring reminder every 90 days. After each rotation, append a dated entry to `data/audit.log.jsonl` manually or via the admin API for compliance tracking.
+
+---
+
+## Game-Day Drill: Quarterly Rotation Rehearsal
+
+Rehearse the full quarterly calendar in one timed sitting against staging:
+
+1. **Agent wallet (dry-run):** Run `npx tsx scripts/rotate-agent-wallet.ts` (no `--execute`) against staging and review the printed XLM/USDC sweep plan.
+2. **Console & secret rotations:** Rehearse OZ API key, LLM API key, and MPP secret rotation steps back-to-back in staging/sandbox consoles.
+3. **Compliance audit entries:** Run `npm run drill:rotate-secrets` (or append manually) to verify a dated `secret.rotated` entry is written to `data/audit.log.jsonl` for each of the four secrets.
+4. **Calendar sizing:** Measure total elapsed time against the 90-day cadence and file follow-up issues for any ambiguous or undocumented step.
+
+| Date | Environment | Total Duration | Recommended Block | Follow-ups |
+|------|-------------|----------------|-------------------|------------|
+| _TBD_ | staging | _TBD_ | _TBD_ | _TBD_ (#966) |
 
 ---
 

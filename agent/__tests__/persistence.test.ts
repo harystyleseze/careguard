@@ -15,6 +15,7 @@ const { fsState, MOCK_HINT } = vi.hoisted(() => {
     fsState: {
       files: new Map<string, string>(),
       readOnlyPaths: new Set<string>(),
+      failAtomicTempWrites: false,
     },
     MOCK_HINT: Buffer.from([0xca, 0xfe, 0xba, 0xbe]),
   };
@@ -33,6 +34,11 @@ vi.mock("fs", () => ({
   }),
   writeFileSync: vi.fn((filePath: string, data: string) => {
     const key = String(filePath);
+    if (fsState.failAtomicTempWrites && key.includes(".tmp-")) {
+      const err: any = new Error(`EIO: interrupted write to '${key}'`);
+      err.code = "EIO";
+      throw err;
+    }
     for (const blocked of fsState.readOnlyPaths) {
       if (key.includes(blocked)) {
         const err: any = new Error(`EACCES: permission denied, open '${key}'`);
@@ -113,16 +119,19 @@ vi.mock("../../shared/audit-log.ts", () => ({
 vi.mock("../../shared/notifications.ts", () => ({ notify: vi.fn().mockResolvedValue(undefined) }));
 // Spying directly on the real pino instance is unreliable, so mock the
 // logger module the same way shared/__tests__/request-logger.test.ts does.
-const warnSpy = vi.hoisted(() => vi.fn());
+const { warnSpy, errorSpy } = vi.hoisted(() => ({ warnSpy: vi.fn(), errorSpy: vi.fn() }));
 vi.mock("../../shared/logger.ts", () => ({
-  logger: { info: vi.fn(), warn: warnSpy, error: vi.fn(), debug: vi.fn() },
+  logger: { info: vi.fn(), warn: warnSpy, error: errorSpy, debug: vi.fn() },
 }));
 
 import { describe, it, expect, beforeEach } from "vitest";
 
 // Mirrors the DATA_DIR computation in agent/tools.ts so the fake fs paths
 // we seed/inspect line up regardless of where the repo is checked out.
-const DATA_DIR = new URL("../../data", import.meta.url).pathname;
+// tools.ts's getDataDir() checks process.env.DATA_DIR first — tests/setup.ts
+// always sets it to a worker-specific temp dir, so that must take priority
+// here too, or every fsState lookup misses the key tools.ts actually wrote.
+const DATA_DIR = process.env.DATA_DIR || new URL("../../data", import.meta.url).pathname;
 
 function freshTracker(transactionCount: number) {
   return {
@@ -145,7 +154,9 @@ function freshTracker(transactionCount: number) {
 beforeEach(() => {
   fsState.files.clear();
   fsState.readOnlyPaths.clear();
+  fsState.failAtomicTempWrites = false;
   warnSpy.mockClear();
+  errorSpy.mockClear();
 });
 
 describe("Spending tracker persistence across restart (#44)", () => {
@@ -185,6 +196,69 @@ describe("Spending tracker persistence across restart (#44)", () => {
     expect(summary.policy.monthlyLimit).toBe(500);
     expect(summary.policy.approvalThreshold).toBe(90);
   });
+
+  it("preserves the previous policy when an atomic policy write is interrupted", async () => {
+    vi.resetModules();
+    const tools = await import("../tools.ts");
+    const policyFile = `${DATA_DIR}/recipients/rosa/policy.json`;
+    const previousPolicy = {
+      dailyLimit: 123,
+      monthlyLimit: 500,
+      medicationMonthlyBudget: 200,
+      billMonthlyBudget: 300,
+      approvalThreshold: 90,
+      holdTimeSeconds: 0,
+      toolFees: {
+        comparePharmacyPrices: 0.002,
+        auditBill: 0.01,
+        checkDrugInteractions: 0.001,
+      },
+      notifications: { email: false, sms: false },
+    };
+    const previousContents = JSON.stringify(previousPolicy, null, 2);
+    fsState.files.set(policyFile, previousContents);
+
+    fsState.failAtomicTempWrites = true;
+    expect(() =>
+      tools.setSpendingPolicy({
+        dailyLimit: 200,
+        monthlyLimit: 600,
+        medicationMonthlyBudget: 250,
+        billMonthlyBudget: 350,
+        approvalThreshold: 100,
+      }),
+    ).toThrow(/interrupted write/);
+
+    expect(fsState.files.get(policyFile)).toBe(previousContents);
+  });
+
+  it("rotates an invalid policy and returns the default policy", async () => {
+    vi.resetModules();
+    const tools = await import("../tools.ts");
+    const policyFile = `${DATA_DIR}/recipients/rosa/policy.json`;
+    fsState.files.set(
+      policyFile,
+      JSON.stringify({
+        dailyLimit: 100,
+        monthlyLimit: 800,
+        billMonthlyBudget: 500,
+        approvalThreshold: 75,
+      }),
+    );
+
+    const { policy } = tools.getSpendingSummary();
+
+    expect(policy.dailyLimit).toBe(100);
+    expect(policy.monthlyLimit).toBe(800);
+    expect(policy.medicationMonthlyBudget).toBe(300);
+    expect(policy.billMonthlyBudget).toBe(500);
+    expect(fsState.files.has(policyFile)).toBe(false);
+    expect(
+      [...fsState.files.keys()].some((file) =>
+        file.startsWith(`${policyFile}.corrupt-`),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("Corrupted data falls back to defaults without throwing (#44)", () => {
@@ -202,8 +276,19 @@ describe("Corrupted data falls back to defaults without throwing (#44)", () => {
       result = tools.loadSpending("corrupt-recipient");
     }).not.toThrow();
 
-    expect(result).toEqual({ medications: 0, bills: 0, serviceFees: 0, transactions: [] });
-    expect(warnSpy).toHaveBeenCalled();
+    expect(result).toEqual({
+      medications: 0,
+      bills: 0,
+      serviceFees: 0,
+      transactions: [],
+      monthTotals: {
+        yearMonth: expect.any(String),
+        medications: 0,
+        bills: 0,
+        serviceFees: 0,
+      },
+    });
+    expect(errorSpy).toHaveBeenCalled();
   });
 
   it("a corrupt policy.json on disk does not throw and yields the default policy", async () => {
