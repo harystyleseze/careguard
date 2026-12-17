@@ -44,6 +44,7 @@ import {
   auditBill,
   validateBillAuditRequest,
 } from "./shared/bill-audit.ts";
+import { getProviderBillHistoryStore } from "./services/bill-audit-api/history.ts";
 import { sanitizeUserString } from "./shared/sanitize.ts";
 import { registerKnownNames } from "./shared/redact.ts";
 
@@ -57,6 +58,17 @@ import {
 import { loadPresenceMap, recordItemView } from "./shared/presence.ts";
 import { extractLineItemsFromBillImage } from "./shared/bill-ocr.ts";
 import { runPriceWatchForRecipient } from "./agent/price-watch.ts";
+import {
+  loadMultisigConfig,
+  saveMultisigConfig,
+  loadMultisigRequests,
+  signAndSubmitMultisigRequest,
+  rejectMultisigRequest,
+} from "./shared/multisig.ts";
+import {
+  recordDosageChange,
+  getMedicationHistory,
+} from "./shared/medication-history.ts";
 
 // Observability
 import { requestLifecycleMiddleware } from "./shared/request-lifecycle.ts";
@@ -78,7 +90,15 @@ import {
   type PauseReason,
 } from "./shared/agent-state.ts";
 import { checkWalletBalance, formatResult, fetchWalletBalances } from "./shared/wallet-balance.ts";
+import { resolveStellarNetwork } from "./shared/stellar-network.ts";
+const STELLAR_CONFIG = resolveStellarNetwork();
 import { appendAuditEntry, auditRouter } from "./shared/audit-log.ts";
+import { pushTokenRouter } from "./shared/push-tokens.ts";
+import {
+  orderStatusRouter,
+  pharmacyWebhookRouter,
+} from "./shared/order-status.ts";
+import { startOrderStatusReminderCron } from "./shared/order-status-reminder.ts";
 import {
   rateLimiters,
   perRouteLimiters,
@@ -98,10 +118,14 @@ import {
   resetSpendingTracker,
   SpendingPolicySchema,
   previewSpendingPolicy,
+  getAdherenceStatus,
+  confirmAdherenceReminder,
 } from "./agent/tools.ts";
+import { getPendingAdherences } from "./shared/adherence.ts";
 import { executeTool, runAgent } from "./agent/runner.ts";
 import { resolveRequestedDosage } from "./services/pharmacy-api/dosage.ts";
 import { createPharmacyPricingStore } from "./services/pharmacy-api/db.ts";
+import { createPricingProvider } from "./shared/pricing-sources.ts";
 import {
   PRICING_DATABASE,
   getPharmacyPrices,
@@ -114,6 +138,7 @@ import { createVitalsStore } from "./services/vitals/db.ts";
 import { createVitalsRouter } from "./services/vitals/routes.ts";
 import { getInteractionCheckStore } from "./services/interaction-checks/db.ts";
 import { createInteractionChecksRouter } from "./services/interaction-checks/routes.ts";
+import { createCarePlanRouter } from "./services/care-plan/routes.ts";
 import {
   buildCompareResponse,
   DrugRecordSchema,
@@ -158,6 +183,7 @@ const envSchema = z
     LLM_MODEL: z.string().min(1).optional(),
     CAREGIVER_TOKEN: z.string().min(1, "CAREGIVER_TOKEN required"),
     AGENT_API_KEY: z.string().min(1).optional(),
+    PHARMACY_ADMIN_TOKEN: z.string().min(1).optional(),
     OZ_FACILITATOR_API_KEY: z.string().min(1).optional(),
     X402_FACILITATOR_URL: z.string().min(1).optional(),
     BILL_AUDIT_OVERCHARGE_MULTIPLIER: z.coerce.number().positive().default(1.5),
@@ -198,6 +224,13 @@ if (process.env.NODE_ENV === "production" && !process.env.AGENT_API_KEY) {
   process.exit(1);
 }
 
+if (process.env.NODE_ENV === "production" && !process.env.PHARMACY_ADMIN_TOKEN) {
+  process.stderr.write(
+    "Missing/invalid env: PHARMACY_ADMIN_TOKEN — required in production\n",
+  );
+  process.exit(1);
+}
+
 if (env.data.STELLAR_NETWORK === "public" && !env.data.OZ_FACILITATOR_API_KEY) {
   process.stderr.write(
     "Missing/invalid env: OZ_FACILITATOR_API_KEY — required when STELLAR_NETWORK=public\n",
@@ -228,6 +261,88 @@ const NETWORK = (
   env.data.STELLAR_NETWORK === "public" ? "stellar:public" : "stellar:testnet"
 ) as `${string}:${string}`;
 
+interface DuplicateAllowlistEntry {
+  code: string;
+}
+
+interface AuditThresholdConfig {
+  default: number;
+  byCpt: Record<string, number>;
+}
+
+const DEFAULT_DUPLICATE_ALLOWLIST = new Set(["96372", "97110"]);
+let duplicateAllowlist = new Set(DEFAULT_DUPLICATE_ALLOWLIST);
+let auditThresholds: AuditThresholdConfig = {
+  default: env.data.BILL_AUDIT_OVERCHARGE_MULTIPLIER,
+  byCpt: {},
+};
+
+function loadBillAuditConfig() {
+  try {
+    const allowlistPath = fileURLToPath(
+      new URL(
+        "./services/bill-audit-api/duplicates-allowlist.json",
+        import.meta.url,
+      ),
+    );
+    const entries = JSON.parse(
+      readFileSync(allowlistPath, "utf-8"),
+    ) as DuplicateAllowlistEntry[];
+    duplicateAllowlist = new Set(entries.map((entry) => entry.code));
+    logger.info(
+      { count: duplicateAllowlist.size },
+      "Loaded bill-audit duplicate allowlist",
+    );
+  } catch (error) {
+    logger.error({ error }, "Failed to load bill-audit duplicate allowlist");
+    duplicateAllowlist = new Set(DEFAULT_DUPLICATE_ALLOWLIST);
+  }
+
+  try {
+    const thresholdsPath = fileURLToPath(
+      new URL(
+        "./services/bill-audit-api/audit_thresholds.json",
+        import.meta.url,
+      ),
+    );
+    const thresholds = JSON.parse(
+      readFileSync(thresholdsPath, "utf-8"),
+    ) as AuditThresholdConfig;
+    if (process.env.BILL_AUDIT_OVERCHARGE_MULTIPLIER) {
+      thresholds.default = env.data?.BILL_AUDIT_OVERCHARGE_MULTIPLIER ?? 1.5;
+    }
+    auditThresholds = thresholds;
+    logger.info(
+      {
+        default: thresholds.default,
+        cptCount: Object.keys(thresholds.byCpt).length,
+      },
+      "Loaded bill-audit thresholds",
+    );
+  } catch (error) {
+    logger.error({ error }, "Failed to load bill-audit thresholds");
+    auditThresholds = {
+      default: env.data?.BILL_AUDIT_OVERCHARGE_MULTIPLIER ?? 1.5,
+      byCpt: {},
+    };
+  }
+}
+
+function getAuditThreshold(cptCode: string): number {
+  return (
+    auditThresholds.byCpt[cptCode] ??
+    auditThresholds.default ??
+    env.data?.BILL_AUDIT_OVERCHARGE_MULTIPLIER ??
+    1.5
+  );
+}
+
+loadBillAuditConfig();
+process.on("SIGHUP", () => {
+  logger.info("SIGHUP received, reloading bill-audit configuration");
+  loadBillAuditConfig();
+});
+
 const llm = new OpenAI({ apiKey: env.data.LLM_API_KEY, baseURL: LLM_BASE_URL });
 const agentKeypair = Keypair.fromSecret(env.data.AGENT_SECRET_KEY);
 
@@ -236,7 +351,6 @@ const MAX_TOOL_CALLS_PER_RUN = parseInt(
   process.env.MAX_TOOL_CALLS_PER_RUN || "30",
   10,
 );
-let toolCallCapHitsTotal = 0;
 
 // --- Per-run iteration cap (default 15) ---
 const MAX_AGENT_ITERATIONS = Math.max(
@@ -273,6 +387,12 @@ let _profileData = {
   caregiver: { ..._DEFAULT_PROFILE.caregiver },
 };
 
+// Multi-recipient store (#1028) — seeded from the default profile so
+// recipient_id=rosa resolves on the unified server just like agent/server.ts.
+const _recipientProfiles: Record<string, typeof _DEFAULT_PROFILE.recipient> = {
+  rosa: { ..._DEFAULT_PROFILE.recipient, medications: [..._DEFAULT_PROFILE.recipient.medications] },
+};
+
 // --- Express App ---
 const app: Express = express();
 let isDraining = false;
@@ -300,6 +420,9 @@ app.use((req, res, next) =>
 app.use(requestLifecycleMiddleware());
 app.use("/agent", requireApiKey);
 app.use("/agent/audit", auditRouter);
+app.use("/agent/push-tokens", pushTokenRouter);
+app.use("/agent/transactions/:txId/order-status", orderStatusRouter);
+app.use("/agent/order-status-webhook", pharmacyWebhookRouter);
 
 // --- Prometheus metrics ---
 app.get("/metrics", metricsHandler());
@@ -351,11 +474,10 @@ export function requireNonDegradedMode(
 }
 
 // --- Liveness probe — no I/O, always fast ---
+// Liveness never reflects dependency state: docs/observability/health-checks.md
+// pins this response to exactly { status: "ok" } with HTTP 200 (Render uses it
+// for process restarts). Degraded state belongs in /ready, not here.
 app.get("/health", (_req, res) => {
-  if (isDegradedMode) {
-    res.status(200).json({ status: "degraded", degraded: true });
-    return;
-  }
   res.json({ status: "ok" });
 });
 
@@ -434,13 +556,57 @@ app.patch("/agent/profile", (req, res) => {
   res.json(_profileData);
 });
 
+// --- Multi-recipient endpoints (#1028) ---
+app.get("/agent/recipients", (_req, res) => {
+  res.json({
+    recipients: Object.keys(_recipientProfiles),
+    profiles: _recipientProfiles,
+  });
+});
+
+app.put("/agent/recipients/:recipientId", (req, res) => {
+  const { recipientId } = req.params;
+  const { name, age, medications, doctor, insurance } = req.body ?? {};
+  if (!_recipientProfiles[recipientId]) {
+    _recipientProfiles[recipientId] = {
+      ..._DEFAULT_PROFILE.recipient,
+      name: recipientId,
+      medications: [],
+    };
+  }
+  if (name) {
+    _recipientProfiles[recipientId].name = name;
+    registerKnownNames([name]);
+  }
+  if (typeof age === "number") _recipientProfiles[recipientId].age = age;
+  if (Array.isArray(medications))
+    _recipientProfiles[recipientId].medications = medications;
+  if (doctor) (_recipientProfiles[recipientId] as Record<string, unknown>).doctor = doctor;
+  if (insurance) (_recipientProfiles[recipientId] as Record<string, unknown>).insurance = insurance;
+  // Keep rosa profile in sync with _profileData for the legacy single-profile route.
+  if (recipientId === "rosa") {
+    _profileData.recipient = { ..._recipientProfiles.rosa };
+  }
+  res.json({ success: true, recipient: _recipientProfiles[recipientId] });
+});
+
 // ============================================================
 // PHARMACY PRICE API (was port 3001)
 // ============================================================
 
+if (!process.env.PHARMACY_ADMIN_TOKEN) {
+  logger.warn(
+    "PHARMACY_ADMIN_TOKEN not set; falling back to CAREGIVER_TOKEN",
+  );
+}
 const PHARMACY_ADMIN_TOKEN =
   process.env.PHARMACY_ADMIN_TOKEN || CAREGIVER_TOKEN;
 const pharmacyStore = createPharmacyPricingStore();
+// Activated when PHARMACY_PRICING_PROVIDER is set to a non-static value (#1031).
+const externalPricingProvider =
+  process.env.PHARMACY_PRICING_PROVIDER && process.env.PHARMACY_PRICING_PROVIDER !== "static"
+    ? createPricingProvider(process.env.PHARMACY_PRICING_PROVIDER)
+    : null;
 // Shared with the agent's get_handoff_notes tool (#1180).
 const recipientsStore = getCareRecipientsStore();
 
@@ -473,8 +639,25 @@ app.post("/pharmacy/drugs", requirePharmacyAdmin, (req, res) => {
     return;
   }
 
+  const payload = parsedBody.data as DrugRecordInput;
+  const sanitizedName = sanitizeUserString(payload.name);
+  const sanitizedDisplayName = payload.displayName !== undefined
+    ? sanitizeUserString(payload.displayName)
+    : undefined;
+
+  if (!sanitizedName) {
+    res.status(400).json({
+      error: "Drug name must contain safe characters",
+    });
+    return;
+  }
+
   res.status(201).json({
-    drug: pharmacyStore.upsertDrug(parsedBody.data as DrugRecordInput),
+    drug: pharmacyStore.upsertDrug({
+      ...payload,
+      name: sanitizedName,
+      displayName: sanitizedDisplayName,
+    }),
   });
 });
 
@@ -493,8 +676,25 @@ app.put("/pharmacy/drugs/:drugName", requirePharmacyAdmin, (req, res) => {
     return;
   }
 
+  const payload = parsedBody.data as DrugRecordInput;
+  const sanitizedName = sanitizeUserString(payload.name);
+  const sanitizedDisplayName = payload.displayName !== undefined
+    ? sanitizeUserString(payload.displayName)
+    : undefined;
+
+  if (!sanitizedName) {
+    res.status(400).json({
+      error: "Drug name must contain safe characters",
+    });
+    return;
+  }
+
   res.json({
-    drug: pharmacyStore.upsertDrug(parsedBody.data as DrugRecordInput),
+    drug: pharmacyStore.upsertDrug({
+      ...payload,
+      name: sanitizedName,
+      displayName: sanitizedDisplayName,
+    }),
   });
 });
 
@@ -519,10 +719,20 @@ app.post("/pharmacy/pharmacies", requirePharmacyAdmin, (req, res) => {
     return;
   }
 
+  const payload = parsedBody.data as PharmacyRecordInput;
+  const sanitizedName = sanitizeUserString(payload.name);
+  if (!sanitizedName) {
+    res.status(400).json({
+      error: "Pharmacy name must contain safe characters",
+    });
+    return;
+  }
+
   res.status(201).json({
-    pharmacy: pharmacyStore.upsertPharmacy(
-      parsedBody.data as PharmacyRecordInput,
-    ),
+    pharmacy: pharmacyStore.upsertPharmacy({
+      ...payload,
+      name: sanitizedName,
+    }),
   });
 });
 
@@ -545,10 +755,20 @@ app.put(
       return;
     }
 
+    const payload = parsedBody.data as PharmacyRecordInput;
+    const sanitizedName = sanitizeUserString(payload.name);
+    if (!sanitizedName) {
+      res.status(400).json({
+        error: "Pharmacy name must contain safe characters",
+      });
+      return;
+    }
+
     res.json({
-      pharmacy: pharmacyStore.upsertPharmacy(
-        parsedBody.data as PharmacyRecordInput,
-      ),
+      pharmacy: pharmacyStore.upsertPharmacy({
+        ...payload,
+        name: sanitizedName,
+      }),
     });
   },
 );
@@ -617,7 +837,7 @@ app.get(
   "/pharmacy/compare",
   perRouteLimiters.pharmacyCompare,
   concurrentRequestsMiddleware("pharmacy_compare"),
-  (req, res) => {
+  async (req, res) => {
     const parsedQuery = PharmacyCompareQuerySchema.safeParse({
       drug: req.query.drug,
       dosage: req.query.dosage,
@@ -645,7 +865,11 @@ app.get(
     const dosage = resolveRequestedDosage(drug, query.dosage, recipient);
 
     try {
-      const prices = pharmacyStore.getPrices(drug);
+      // Use the external pricing provider when configured (#1031); fall back to the
+      // SQLite-backed store which holds admin-managed pricing data.
+      const prices = externalPricingProvider
+        ? await externalPricingProvider.getPrices(drug, query.zip)
+        : pharmacyStore.getPrices(drug);
       const isFallbackZip = Boolean(query.zip && query.zip !== DEFAULT_ZIP_CODE);
       const usedZipCode = isFallbackZip ? DEFAULT_ZIP_CODE : (query.zip || DEFAULT_ZIP_CODE);
 
@@ -789,12 +1013,45 @@ app.post(
         ...lineItem,
         description: sanitizeUserString(lineItem.description),
       }));
-      res.json(
-        auditBill(sanitizedLineItems, {
-          network: NETWORK,
-          payTo: process.env.BILL_PROVIDER_PUBLIC_KEY,
-        }),
-      );
+      const providerId =
+        validatedBody.providerId || (req.body?.provider_id as string | undefined);
+      const providerName =
+        validatedBody.providerName || (req.body?.provider_name as string | undefined);
+      const historyStore = getProviderBillHistoryStore();
+      let providerHistoryLookup;
+      if (providerId) {
+        providerHistoryLookup = (cptCode: string, chargedAmount: number) => {
+          return historyStore.compareAgainstHistory({
+            providerId,
+            providerName,
+            cptCode,
+            currentChargedAmount: chargedAmount,
+          });
+        };
+      }
+
+      const auditResult = auditBill(sanitizedLineItems, {
+        network: NETWORK,
+        payTo: process.env.BILL_PROVIDER_PUBLIC_KEY,
+        duplicateAllowlist,
+        getAuditThreshold,
+        overchargeMultiplier: env.data.BILL_AUDIT_OVERCHARGE_MULTIPLIER,
+        suggestedMultiplier: env.data.BILL_AUDIT_SUGGESTED_MULTIPLIER,
+        upcodedMultiplier: env.data.BILL_AUDIT_UPCODED_MULTIPLIER,
+        providerHistoryLookup,
+      });
+
+      if (providerId) {
+        historyStore.recordBillCharges({
+          providerId,
+          providerName: providerName || "Healthcare Provider",
+          recipientId:
+            validatedBody.recipientId || (req.body?.recipient_id as string | undefined),
+          lineItems: sanitizedLineItems,
+        });
+      }
+
+      res.json(auditResult);
     } catch (error) {
       if (error instanceof BillAuditValidationError) {
         const validationError = error as BillAuditValidationError;
@@ -1024,22 +1281,22 @@ const _piiScrub = process.env.LLM_PII_SCRUB !== "false";
 app.get("/agent/status", (_req, res) => {
   res.json(getAgentState());
 });
-app.post("/agent/pause", (req, res) => {
+app.post("/agent/pause", async (req, res) => {
   const raw = req.body?.reason;
   const reason: PauseReason =
     raw === "low-balance-usdc" || raw === "low-balance-xlm" ? raw : "manual";
   const state = pauseAgent(reason);
-  appendAuditEntry({
+  await appendAuditEntry({
     event: "agent.paused",
     actor: "api",
     details: { reason },
   });
   res.json(state);
 });
-app.post("/agent/resume", (_req, res) => {
+app.post("/agent/resume", async (_req, res) => {
   const prev = getAgentState();
   const state = resumeAgent();
-  appendAuditEntry({
+  await appendAuditEntry({
     event: "agent.resumed",
     actor: "api",
     details: { previousReason: prev.pausedReason },
@@ -1058,7 +1315,7 @@ app.get("/agent/transactions", (req, res) => {
   );
   res.json({ ...tracker, transactions, pagination });
 });
-app.post("/agent/policy", (req, res) => {
+app.post("/agent/policy", async (req, res) => {
   const result = SpendingPolicySchema.safeParse(req.body);
   if (!result.success) {
     return res
@@ -1066,7 +1323,7 @@ app.post("/agent/policy", (req, res) => {
       .json({ error: "Invalid policy", issues: result.error.issues });
   }
   setSpendingPolicy(result.data);
-  appendAuditEntry({
+  await appendAuditEntry({
     event: "agent.policy_updated",
     actor: "api",
     details: {
@@ -1077,10 +1334,28 @@ app.post("/agent/policy", (req, res) => {
   });
   res.json({ success: true, policy: result.data });
 });
+// --- Adherence endpoints (#264) — mirrors agent/server.ts ---
+app.get("/agent/adherence", (req, res) => {
+  const recipientId = (req.query.recipient_id as string) || "rosa";
+  res.json(getAdherenceStatus(recipientId));
+});
+app.get("/agent/adherence/pending", async (req, res) => {
+  const recipientId = (req.query.recipient_id as string) || "rosa";
+  const pending = await getPendingAdherences(recipientId);
+  res.json({ pending, count: pending.length, recipientId });
+});
+app.post("/agent/adherence/confirm", async (req, res) => {
+  const { record_id } = req.body ?? {};
+  if (!record_id)
+    return res.status(400).json({ error: "record_id is required" });
+  const success = await confirmAdherenceReminder(record_id);
+  res.json({ success: success.success });
+});
 // #1237: manual vitals logging, charted alongside medication adherence.
 app.use("/agent", createVitalsRouter(createVitalsStore()));
 // #1193: searchable history of past drug interaction checks.
 app.use("/agent", createInteractionChecksRouter(getInteractionCheckStore()));
+app.use("/agent/care-plan", createCarePlanRouter());
 // #1238: preview a policy change against recent payment history.
 app.post("/agent/policy/preview", (req, res) => {
   const result = SpendingPolicySchema.safeParse(req.body);
@@ -1091,9 +1366,9 @@ app.post("/agent/policy/preview", (req, res) => {
   }
   res.json({ impact: previewSpendingPolicy(result.data) });
 });
-app.post("/agent/reset", (req, res) => {
+app.post("/agent/reset", async (req, res) => {
   resetSpendingTracker();
-  appendAuditEntry({
+  await appendAuditEntry({
     event: "agent.reset",
     actor: "api",
     details: {
@@ -1125,20 +1400,16 @@ app.post(
       "agent task received",
     );
     try {
-      const result = await agentQueue.enqueue(
-        () =>
-          runAgent({
-            task,
-            profile: _profileData,
-            llm,
-            model: LLM_MODEL,
-            maxIterations: MAX_AGENT_ITERATIONS,
-            maxToolCallsPerRun: MAX_TOOL_CALLS_PER_RUN,
-            piiScrub: _piiScrub,
-          }),
-        (queueWaitMs) => {
-          res.setHeader("Server-Timing", `agent-queue;dur=${queueWaitMs.toFixed(2)}`);
-        },
+      const result = await agentQueue.enqueue(() =>
+        runAgent({
+          task,
+          profile: _profileData,
+          llm,
+          model: LLM_MODEL,
+          maxIterations: MAX_AGENT_ITERATIONS,
+          maxToolCallsPerRun: MAX_TOOL_CALLS_PER_RUN,
+          piiScrub: _piiScrub,
+        }),
       );
       agentRunsTotal.inc({ status: "success" });
       logger.info(
@@ -1226,6 +1497,89 @@ app.post("/agent/price-watch/run", async (req, res) => {
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err?.message || "Price watch failed" });
+  }
+});
+
+// --- Multisig endpoints (#1226) ---
+app.get("/agent/multisig/config", (req, res) => {
+  const recipientId = (req.query.recipient_id as string) || (req.query.recipientId as string) || "rosa";
+  res.json(loadMultisigConfig(recipientId));
+});
+
+app.post("/agent/multisig/config", (req, res) => {
+  const recipientId = (req.query.recipient_id as string) || (req.body.recipientId as string) || "rosa";
+  const { enabled, thresholdAmount, coSigners, timeWindowHours } = req.body ?? {};
+  const current = loadMultisigConfig(recipientId);
+  const updated = {
+    recipientId,
+    enabled: typeof enabled === "boolean" ? enabled : current.enabled,
+    thresholdAmount: typeof thresholdAmount === "number" ? thresholdAmount : current.thresholdAmount,
+    coSigners: Array.isArray(coSigners) ? coSigners : current.coSigners,
+    timeWindowHours: typeof timeWindowHours === "number" ? timeWindowHours : current.timeWindowHours,
+  };
+  saveMultisigConfig(updated, recipientId);
+  res.json({ success: true, config: updated });
+});
+
+app.get("/agent/multisig/pending", (req, res) => {
+  const recipientId = (req.query.recipient_id as string) || (req.query.recipientId as string) || "rosa";
+  const requests = loadMultisigRequests(recipientId);
+  res.json({ requests, count: requests.length, recipientId });
+});
+
+app.post("/agent/multisig/sign", async (req, res) => {
+  const { requestId, signerSecretOrSignedXdr, recipientId = "rosa" } = req.body ?? {};
+  if (!requestId || !signerSecretOrSignedXdr) {
+    return res.status(400).json({ error: "requestId and signerSecretOrSignedXdr are required" });
+  }
+  try {
+    const result = await signAndSubmitMultisigRequest(requestId, signerSecretOrSignedXdr, recipientId);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to sign multisig request" });
+  }
+});
+
+app.post("/agent/multisig/reject", (req, res) => {
+  const { requestId, reason, recipientId = "rosa" } = req.body ?? {};
+  if (!requestId) {
+    return res.status(400).json({ error: "requestId is required" });
+  }
+  try {
+    const result = rejectMultisigRequest(requestId, reason, recipientId);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to reject multisig request" });
+  }
+});
+
+// --- Medication Dosage History endpoints (#1227) ---
+app.get("/agent/medications/history", (req, res) => {
+  const recipientId = (req.query.recipient_id as string) || (req.query.recipientId as string) || "rosa";
+  const medicationName = (req.query.medication_name as string) || (req.query.medicationName as string) || undefined;
+  const history = getMedicationHistory(recipientId, medicationName);
+  res.json({ history, recipientId });
+});
+
+app.post("/agent/medications/dosage", (req, res) => {
+  const { recipientId = "rosa", medicationName, newDosage, newFrequency, reason, prescriber } = req.body ?? {};
+  if (!medicationName || !newDosage || !newFrequency) {
+    return res.status(400).json({ error: "medicationName, newDosage, and newFrequency are required" });
+  }
+  try {
+    const entry = recordDosageChange(
+      {
+        medicationName,
+        newDosage,
+        newFrequency,
+        reason,
+        prescriber,
+      },
+      recipientId,
+    );
+    res.status(201).json({ success: true, entry });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to record dosage change" });
   }
 });
 
@@ -1336,7 +1690,7 @@ export async function bootAccountCheck(
     const fetchPromise = fetchWalletBalances(
       publicKey,
       STELLAR_CONFIG.horizonUrl,
-      env.data.USDC_ISSUER || "",
+      process.env.USDC_ISSUER || "",
     );
     const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(
@@ -1375,7 +1729,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       "CareGuard Unified Server started",
     );
     await startWalletBalanceScheduler();
-    await startPriceWatchScheduler();
+    startOrderStatusReminderCron();
   });
 
   gracefulShutdown({

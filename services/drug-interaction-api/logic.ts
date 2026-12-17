@@ -116,8 +116,8 @@ const SEVERITY_ORDER: Record<string, number> = {
   mild: 2,
 };
 
-function sortPairsBySeverity(pairs: any[]) {
-  return pairs.sort((left, right) => {
+export function sortPairsBySeverity(pairs: any[]) {
+  return [...pairs].sort((left, right) => {
     const severityDiff =
       (SEVERITY_ORDER[left.severity] ?? 3) - (SEVERITY_ORDER[right.severity] ?? 3);
     if (severityDiff !== 0) {
@@ -131,7 +131,12 @@ function sortPairsBySeverity(pairs: any[]) {
 }
 
 function toTitleCase(s: string): string {
-  return s.trim().charAt(0).toUpperCase() + s.trim().slice(1).toLowerCase();
+  return s
+    .trim()
+    .toLowerCase()
+    .replace(/(^|[\s-])(\p{L})/gu, (_match, separator: string, letter: string) =>
+      separator + letter.toUpperCase(),
+    );
 }
 
 export function checkInteractions(
