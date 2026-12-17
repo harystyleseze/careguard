@@ -20,6 +20,10 @@ data/
 │       └── orders.json             # Order history
 ```
 
+For the exact record shape, hash-chain fields, and rotation naming of
+`audit.log.jsonl`, see
+[`docs/data/audit-log-schema.md`](./audit-log-schema.md).
+
 ## Persistence Strategy
 
 - **transactions.jsonl**: Append-only. Each transaction is written as a single JSON line (O(1) per call).
@@ -58,6 +62,13 @@ All files under `data/`, including `data/mpp-store.json`, are excluded from vers
 
 Only `data/README.md`, `data/seed.json.example`, and `data/.gitkeep` are negated and tracked as templates. No new ignore rule is needed for the MPP store.
 
+Marking these files sensitive says nothing about how long they're kept or
+how a caregiver/recipient's data gets deleted. See
+[`docs/data/retention.md`](./retention.md) for retention periods per data
+class, the data-subject erasure procedure, and what's actually protected at
+rest (this file's "sensitive" label means "kept out of git," not encrypted
+on disk — `retention.md` covers that distinction in full).
+
 ## Git History Scrubbing
 
 If sensitive data files were committed in the past, use `git filter-repo` to remove them from history:
@@ -67,3 +78,8 @@ git filter-repo --path data/spending.json --path data/orders.json --path data/mp
 ```
 
 After scrubbing, force-push to all branches and notify collaborators to rebase.
+
+## Disaster Recovery & Backups
+
+For backup cadences, recovery targets (RTO/RPO), restore procedures, and audit log integrity verification, refer to the [Backup and Disaster Recovery Runbook](file:///Users/favoureze/careguard/docs/runbooks/backup-restore.md). For detailed JSONL record schemas, hash-chain fields, log rotation behavior, and verification algorithms, see [`docs/data/audit-log-schema.md`](./audit-log-schema.md).
+

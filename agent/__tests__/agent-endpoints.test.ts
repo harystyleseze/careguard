@@ -60,6 +60,7 @@ vi.mock("../../shared/x402-middleware.ts", () => ({
 }));
 
 vi.mock("../../shared/rate-limit.ts", () => ({
+  createRateLimiter: vi.fn(() => (_req: any, _res: any, next: any) => next()),
   rateLimiters: {
     agent: (req: any, res: any, next: any) => next(),
     health: (req: any, res: any, next: any) => next(),
@@ -94,6 +95,7 @@ process.env.PHARMACY_1_PUBLIC_KEY = "GBQTESTPHARMACY1PUBKEY";
 process.env.BILL_PROVIDER_PUBLIC_KEY = "GBQTESTBILLPROVIDERPUBKEY";
 process.env.MPP_SECRET_KEY = "test-mpp-secret-key";
 process.env.CAREGIVER_TOKEN = "test-caregiver-token";
+process.env.AGENT_API_KEY = "test-agent-api-key";
 
 const { app } = await import("../../server.ts");
 const auth = (req: any) => req.set("Authorization", "Bearer test-agent-api-key");

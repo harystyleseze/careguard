@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import type { Server } from "http";
+import { MAX_FREE_TEXT_LENGTH } from "../../../shared/free-text.ts";
 
 /**
  * HTTP integration tests (Issue #788) for POST /bill/audit, GET /bill/sample,
@@ -15,6 +16,11 @@ import type { Server } from "http";
 
 vi.mock("dotenv/config", () => ({}));
 vi.mock("../../../shared/x402-middleware.ts", () => ({
+  applyX402Middleware: vi.fn(),
+  NETWORK: "stellar:testnet",
+  OZ_FACILITATOR_URL: "https://example.invalid/facilitator",
+}));
+vi.mock("../../../shared/x402-verify-middleware.ts", () => ({
   applyX402Middleware: vi.fn(),
   NETWORK: "stellar:testnet",
   OZ_FACILITATOR_URL: "https://example.invalid/facilitator",
@@ -60,8 +66,8 @@ describe("POST /bill/audit (Issue #788)", () => {
     const res = await request(app).post("/bill/audit").send({ lineItems: [] });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.status).toBeLessThan(500);
-    expect(res.body.ok).toBe(false);
-    expect(typeof res.body.reason).toBe("string");
+    expect(res.body.error).toBeDefined();
+    expect(typeof res.body.code).toBe("string");
   });
 
   it("rejects a negative chargedAmount with a structured 4xx", async () => {
@@ -70,7 +76,8 @@ describe("POST /bill/audit (Issue #788)", () => {
       .send({ lineItems: [{ description: "Visit", cptCode: "99213", quantity: 1, chargedAmount: -50 }] });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.status).toBeLessThan(500);
-    expect(res.body.ok).toBe(false);
+    expect(res.body.error).toBeDefined();
+    expect(res.body.code).toBeDefined();
   });
 
   it("rejects a NaN chargedAmount with a structured 4xx", async () => {
@@ -79,6 +86,8 @@ describe("POST /bill/audit (Issue #788)", () => {
       .send({ lineItems: [{ description: "Visit", cptCode: "99213", quantity: 1, chargedAmount: NaN }] });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.status).toBeLessThan(500);
+    expect(res.body.error).toBeDefined();
+    expect(res.body.code).toBeDefined();
   });
 
   it("rejects a malformed CPT code with a structured 4xx", async () => {
@@ -87,7 +96,8 @@ describe("POST /bill/audit (Issue #788)", () => {
       .send({ lineItems: [{ description: "Visit", cptCode: "not-a-cpt", quantity: 1, chargedAmount: 50 }] });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.status).toBeLessThan(500);
-    expect(res.body.ok).toBe(false);
+    expect(res.body.error).toBeDefined();
+    expect(res.body.code).toBeDefined();
   });
 
   it("rejects an oversized lineItems array before processing it", async () => {
@@ -100,6 +110,67 @@ describe("POST /bill/audit (Issue #788)", () => {
     const res = await request(app).post("/bill/audit").send({ lineItems });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/exceeds max/);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("rejects an oversized per-item description before any payment step (Issue #920)", async () => {
+    const res = await request(app)
+      .post("/bill/audit")
+      .send({
+        lineItems: [
+          {
+            description: "A".repeat(MAX_FREE_TEXT_LENGTH + 1),
+            cptCode: "99213",
+            quantity: 1,
+            chargedAmount: 50,
+          },
+        ],
+      });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/description/);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("rejects a payload that exceeds the body size limit with a 413 and standardized shape", async () => {
+    const hugeBody = {
+      lineItems: Array.from({ length: 3000 }, () => ({
+        description: "A".repeat(100),
+        cptCode: "99213",
+        quantity: 1,
+        chargedAmount: 50,
+      }))
+    };
+    const res = await request(app).post("/bill/audit").send(hugeBody);
+    expect(res.status).toBe(413);
+    expect(res.body.error).toBe("Request body too large");
+    expect(res.body.code).toBe("BODY_TOO_LARGE");
+    expect(res.body.details).toBeDefined();
+    expect(res.body.details.limit).toBeDefined();
+  });
+
+  it("rejects descriptions that sanitize to empty with a structured 400", async () => {
+    const res = await request(app)
+      .post("/bill/audit")
+      .send({
+        lineItems: [
+          { description: "???", cptCode: "99213", quantity: 1, chargedAmount: 50 },
+        ],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_SANITIZED_TEXT");
+    expect(res.body.details.issues[0].path).toBe("lineItems[0].description");
+  });
+
+  it("returns a JSON 400 for malformed JSON bodies", async () => {
+    const res = await request(app)
+      .post("/bill/audit")
+      .set("Content-Type", "application/json")
+      .send("{bad json");
+
+    expect(res.status).toBe(400);
+    expect(res.headers["content-type"]).toMatch(/application\/json/);
+    expect(res.body.code).toBe("INVALID_JSON_BODY");
   });
 });
 
