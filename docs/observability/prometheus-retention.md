@@ -1,5 +1,8 @@
 # Prometheus Retention and Remote-Write Strategy
 
+> **Change log (2026-07-24):** Retention was raised from 7 to 35 days to cover
+> the 30-day SLO windows with five days of slack.
+
 ## Current configuration
 
 Prometheus runs as a single container via `docker-compose.yml` (`prometheus` service):
@@ -25,11 +28,11 @@ volumes:
 
 `prometheus-data` is a named Docker volume. Running `docker compose down -v` removes
 named volumes along with the containers, which **deletes all metrics history**,
-including anything within the 7-day retention window. A plain `docker compose down`
+including anything within the 35-day retention window. A plain `docker compose down`
 (no `-v`) or `docker compose restart prometheus` does not touch the volume and is safe.
 
 This means:
-- Any SLO/error-budget calculation that needs history older than 7 days, or that
+- Any SLO/error-budget calculation that needs history older than 35 days, or that
   spans a `down -v`, has no data to work from.
 - There is currently no backup of `prometheus-data` — see the note in
   [dashboard-guide.md](./dashboard-guide.md) about Grafana provisioning being
@@ -40,8 +43,8 @@ This means:
 
 | Option | Trade-off |
 |---|---|
-| Increase local `--storage.tsdb.retention.time` (e.g. to 30d+) | Simplest change, no new infra, but still lost entirely on `down -v`; disk usage on the compose host grows with retention × cardinality. |
-| Remote-write to a managed backend (Grafana Cloud, Thanos, Mimir, VictoriaMetrics) | Survives volume loss, enables retention far beyond 7d, but adds an external dependency, network egress, and (for hosted options) cost. |
+| Increase local `--storage.tsdb.retention.time` (e.g. beyond 35d) | Simplest change, no new infra, but still lost entirely on `down -v`; disk usage on the compose host grows with retention × cardinality. |
+| Remote-write to a managed backend (Grafana Cloud, Thanos, Mimir, VictoriaMetrics) | Survives volume loss, enables retention far beyond 35d, but adds an external dependency, network egress, and (for hosted options) cost. |
 | Periodic snapshot/backup of the `prometheus-data` volume | Cheap to add (`docker run --rm -v prometheus-data:/data ... tar`), keeps data local, but requires a backup schedule and restore process that doesn't exist today. |
 
 ## Chosen strategy (interim)

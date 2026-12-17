@@ -33,6 +33,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             dashboard/package-lock.json
+            e2e/package-lock.json
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -46,8 +47,11 @@ jobs:
         run: npm ci
         working-directory: dashboard
 
+      - name: Install E2E dependencies
+        run: npm ci --prefix e2e
+
       - name: Install Playwright chromium
-        run: pnpm --dir dashboard exec playwright install --with-deps chromium
+        run: npm run install:browsers:with-deps --prefix e2e
 
       - name: Build dashboard
         run: npm run build
