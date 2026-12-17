@@ -25,7 +25,7 @@ import { requestLoggerMiddleware } from "../../shared/request-logger.ts";
 import { pharmacyUnknownDrugTotal } from "../../shared/metrics.ts";
 import type { PharmacyPricingStore } from "./db.ts";
 import { createPharmacyPricingStore } from "./db.ts";
-import { resolveRequestedDosage } from "./dosage.ts";
+import { dosageScopeFromRequest, resolveRequestedDosage } from "./dosage.ts";
 import { PRICING_DATABASE, getPharmacyPrices, getAvailableDrugs } from "../../shared/pharmacy-pricing.ts";
 import {
   buildCompareResponse,
@@ -269,7 +269,13 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
 
     const query = parsedQuery.data as any;
     const drug = query.drug.trim().toLowerCase();
-    const dosage = resolveRequestedDosage(drug, query.dosage);
+    // Scope the dosage round-trip to the requesting recipient so one household's
+    // dosage never becomes another's default.
+    const dosage = resolveRequestedDosage(
+      drug,
+      query.dosage,
+      dosageScopeFromRequest(req),
+    );
 
     try {
       const { prices, usedZipCode, isFallbackZip } = getPharmacyPrices(drug, query.zip);

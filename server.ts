@@ -75,7 +75,10 @@ import {
   SpendingPolicySchema,
 } from "./agent/tools.ts";
 import { executeTool, runAgent } from "./agent/runner.ts";
-import { resolveRequestedDosage } from "./services/pharmacy-api/dosage.ts";
+import {
+  dosageScopeFromRequest,
+  resolveRequestedDosage,
+} from "./services/pharmacy-api/dosage.ts";
 import { createPharmacyPricingStore } from "./services/pharmacy-api/db.ts";
 import { PRICING_DATABASE, getPharmacyPrices, getAvailableDrugs } from "./shared/pharmacy-pricing.ts";
 import { createCareRecipientsStore } from "./services/care-recipients/db.ts";
@@ -547,7 +550,13 @@ app.get("/pharmacy/compare", perRouteLimiters.pharmacyCompare, concurrentRequest
 
   const query = parsedQuery.data as PharmacyCompareQuery;
   const drug = query.drug.trim().toLowerCase();
-  const dosage = resolveRequestedDosage(drug, query.dosage);
+  // Scope the dosage round-trip to the requesting recipient so one household's
+  // dosage never becomes another's default.
+  const dosage = resolveRequestedDosage(
+    drug,
+    query.dosage,
+    dosageScopeFromRequest(req),
+  );
 
   try {
     const { prices, usedZipCode, isFallbackZip } = getPharmacyPrices(drug, query.zip);

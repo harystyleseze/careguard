@@ -89,7 +89,13 @@ export class PharmacyPricingStore {
         PRIMARY KEY (drug_name, pharmacy_id)
       );
 
-      CREATE INDEX IF NOT EXISTS idx_prices_drug_name ON prices(drug_name);
+      -- The composite PRIMARY KEY (drug_name, pharmacy_id) already builds an
+      -- implicit index (sqlite_autoindex_prices_1) with drug_name as its leading
+      -- column. An explicit idx_prices_drug_name duplicates it: EXPLAIN QUERY PLAN
+      -- shows drug_name lookups use the PK index once the duplicate is gone, so
+      -- the extra index only adds write overhead and disk usage. Drop it on
+      -- databases created by older versions that still have it.
+      DROP INDEX IF EXISTS idx_prices_drug_name;
       CREATE INDEX IF NOT EXISTS idx_prices_pharmacy_id ON prices(pharmacy_id);
     `);
   }
