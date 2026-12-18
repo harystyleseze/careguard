@@ -23,7 +23,7 @@ Point `LLM_BASE_URL` at a local OpenAI-compatible stub that returns an empty too
 
 ```bash
 # Example using a simple echo server or a local Ollama instance
-LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=llama3 pnpm start
+LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=llama3 npm run start
 ```
 
 Or set `LLM_BASE_URL` to any OpenAI-compatible endpoint that responds quickly.
@@ -32,7 +32,7 @@ Or set `LLM_BASE_URL` to any OpenAI-compatible endpoint that responds quickly.
 
 ```bash
 # From the careguard/ root
-pnpm load
+npm run load
 ```
 
 This runs `k6 run load/agent-run.js` with 20 virtual users, each posting one `/agent/run` request concurrently.
@@ -96,7 +96,7 @@ line item doing rate lookups and duplicate detection.
 ### Running
 
 ```bash
-pnpm load:bill-audit
+npm run load:bill-audit
 # or:
 k6 run load/bill-audit.js
 BASE_URL=https://your-app.onrender.com k6 run load/bill-audit.js

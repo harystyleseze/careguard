@@ -9,7 +9,7 @@
  *   4. p95 latency stays within budget under burst
  *
  * Usage:
- *   pnpm load:pharmacy-order
+ *   npm run load:pharmacy-order
  *   # or directly:
  *   k6 run load/pharmacy-order.js
  *   BASE_URL=https://your-app.onrender.com k6 run load/pharmacy-order.js

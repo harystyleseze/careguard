@@ -16,7 +16,7 @@
  *   - Adds the response to the sseClients Set; removes it on req.close
  *
  * Usage:
- *   pnpm load:agent-stream
+ *   npm run load:agent-stream
  *   # or directly:
  *   k6 run load/agent-stream.js
  *   BASE_URL=https://your-app.onrender.com k6 run load/agent-stream.js
