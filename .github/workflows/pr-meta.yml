@@ -1,0 +1,59 @@
+name: PR Meta Checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# Least-privilege: this workflow only reads repository contents.
+permissions:
+  contents: read
+
+# Cancel in-progress runs for the same PR when a new push arrives,
+# so superseded checks don't hold runners unnecessarily.
+concurrency:
+  group: pr-meta-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  block-pii-files:
+    runs-on: ubuntu-latest
+    # A git diff against the base branch should finish in well under a minute.
+    # Cap at 5 minutes so a hung diff cannot hold a runner indefinitely.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # fetch-depth: 0 is required so git diff can compare HEAD against
+          # origin/<base_ref>.  A shallow clone would not have that ref.
+          fetch-depth: 0
+
+      - name: Check for blocked PII files under data/
+        run: |
+          BLOCKED=false
+          # Check if any .json or .jsonl files under data/ were added or modified in this PR
+          FILES=$(git diff --name-only --diff-filter=AM origin/${{ github.base_ref }}...HEAD -- 'data/**/*.json' 'data/**/*.jsonl' 2>/dev/null || true)
+          if [ -n "$FILES" ]; then
+            echo "❌ BLOCKED: The following PII-sensitive files were added or modified in this PR:"
+            echo "$FILES"
+            echo ""
+            echo "data/ is a local working directory. These files contain medication lists,"
+            echo "spending patterns, and wallet activity that must never be committed."
+            echo ""
+            echo "If you need to persist test data, use data/seed.json.example as a template"
+            echo "and keep real patient data out of version control."
+            echo ""
+            echo "See docs/adr/002-pii-in-persistence.md for details."
+            BLOCKED=true
+          fi
+
+          # Also check for data/orders.json and data/spending.json at the root
+          ROOT_FILES=$(git diff --name-only --diff-filter=AM origin/${{ github.base_ref }}...HEAD -- data/orders.json data/spending.json 2>/dev/null || true)
+          if [ -n "$ROOT_FILES" ]; then
+            echo "❌ BLOCKED: $ROOT_FILES was added — these files must never be committed."
+            BLOCKED=true
+          fi
+
+          if [ "$BLOCKED" = true ]; then
+            exit 1
+          fi
+          echo "✅ No blocked PII files detected."
