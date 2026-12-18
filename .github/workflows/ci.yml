@@ -27,7 +27,9 @@ jobs:
         working-directory: dashboard
 
       - name: Typecheck root
-        run: npx tsc --noEmit
+        # tsc --noEmit skips composite project references; use the project's
+        # own 'typecheck' script (tsc -b) so shared/ is included in the check.
+        run: npm run typecheck
 
       - name: Typecheck dashboard
         run: cd dashboard && npx tsc --noEmit

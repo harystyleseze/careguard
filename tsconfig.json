@@ -1,5 +1,11 @@
 {
   // noUncheckedIndexedAccess / noImplicitOverride: deferred, see docs/adr/005-strict-type-checking-flags.md
+  //
+  // PROJECT REFERENCES NOTE: shared/ is a composite project referenced via
+  // "references" below. Plain `tsc --noEmit` does NOT check composite
+  // references — it skips shared/ entirely because it is excluded from this
+  // config's own "include". Always use `tsc -b` (i.e. `npm run typecheck`)
+  // in CI and scripts. See issue #875.
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
