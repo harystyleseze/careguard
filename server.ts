@@ -123,7 +123,10 @@ import {
 } from "./agent/tools.ts";
 import { getPendingAdherences } from "./shared/adherence.ts";
 import { executeTool, runAgent } from "./agent/runner.ts";
-import { resolveRequestedDosage } from "./services/pharmacy-api/dosage.ts";
+import {
+  dosageScopeFromRequest,
+  resolveRequestedDosage,
+} from "./services/pharmacy-api/dosage.ts";
 import { createPharmacyPricingStore } from "./services/pharmacy-api/db.ts";
 import { createPricingProvider } from "./shared/pricing-sources.ts";
 import {
@@ -846,14 +849,18 @@ app.get(
       recipient_id: req.query.recipient_id,
       recipientId: req.query.recipientId,
     });
-    if (!parsedQuery.success) {
-      res.status(400).json({
-        error:
-          parsedQuery.error.issues[0]?.message ??
-          "Invalid pharmacy query parameters",
-      });
-      return;
-    }
+    return;
+  }
+
+  const query = parsedQuery.data as PharmacyCompareQuery;
+  const drug = query.drug.trim().toLowerCase();
+  // Scope the dosage round-trip to the requesting recipient so one household's
+  // dosage never becomes another's default.
+  const dosage = resolveRequestedDosage(
+    drug,
+    query.dosage,
+    dosageScopeFromRequest(req),
+  );
 
     const query = parsedQuery.data as PharmacyCompareQuery;
     const drug = query.drug.trim().toLowerCase();

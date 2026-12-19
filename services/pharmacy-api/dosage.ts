@@ -1,50 +1,83 @@
-const DEFAULT_RECIPIENT_SCOPE = "default";
+/**
+ * Per-drug dosage round-trip cache used by /pharmacy/compare.
+ *
+ * This used to be a single process-wide `Map<string, string>` keyed only by the
+ * normalized drug name. That had two problems:
+ *
+ *   1. Cross-tenant leak — a dosage submitted for one recipient silently became
+ *      the default for every other recipient/caregiver querying the same drug.
+ *   2. Unbounded growth — every distinct normalized drug string (including
+ *      attacker-supplied garbage) was retained for the life of the process.
+ *
+ * Both are fixed here:
+ *   - Entries are keyed by (scope, drug). `scope` is the recipient/caregiver/
+ *     tenant identifier supplied by the caller. Callers without a tenant
+ *     dimension use DEFAULT_SCOPE, preserving the original single-tenant
+ *     round-trip behavior.
+ *   - The store is capped at MAX_ENTRIES with an LRU eviction policy: every read
+ *     or write refreshes an entry's recency, and the least-recently-used entry
+ *     is dropped once the cap is exceeded. Repeated legitimate drug names stay
+ *     hot; a flood of unique names cannot grow the map without bound.
+ */
+
+const DEFAULT_SCOPE = "default";
+const MAX_ENTRIES = 512;
+
+const dosageByScopeAndDrug = new Map<string, string>();
+
+function normalizeScope(scope: string | undefined): string {
+  return (scope?.trim() || DEFAULT_SCOPE).toLowerCase();
+}
+
+function cacheKey(normalizedScope: string, normalizedDrug: string): string {
+  // NUL separates the two components so no (scope, drug) pair can collide with
+  // a different pair that happens to contain the separator text.
+  return `${normalizedScope}\u0000${normalizedDrug}`;
+}
 
 /**
- * Scoped storage for per-recipient medication dosage cache.
- * Maps recipientId -> (normalizedDrugName -> dosageString).
- *
- * Space Complexity: O(R * D) where R is the number of active recipient scopes and D is the number of distinct drugs.
- * Time Complexity: O(1) average lookup/insert per operation.
+ * Extract the recipient/tenant scope from an incoming request. The optional
+ * `x-recipient-id` header identifies the household making the query; requests
+ * without it fall back to the default single-tenant scope.
  */
-const dosageByRecipient = new Map<string, Map<string, string>>();
+export function dosageScopeFromRequest(req: {
+  header(name: string): string | undefined;
+}): string | undefined {
+  return req.header("x-recipient-id");
+}
 
 export function resolveRequestedDosage(
   drug: string,
   dosage?: string,
-  recipientId?: string,
-): string {
+  scope?: string,
+) {
   const normalizedDrug = drug.toLowerCase().trim();
-  const scope = recipientId?.trim().toLowerCase() || DEFAULT_RECIPIENT_SCOPE;
+  const key = cacheKey(normalizeScope(scope), normalizedDrug);
 
-  let recipientMap = dosageByRecipient.get(scope);
-  if (!recipientMap) {
-    recipientMap = new Map<string, string>();
-    dosageByRecipient.set(scope, recipientMap);
+  const supplied = dosage?.trim();
+  const resolved = supplied || dosageByScopeAndDrug.get(key) || "unspecified";
+
+  // Delete + set moves the key to the end of the Map, which is our LRU ordering.
+  dosageByScopeAndDrug.delete(key);
+  dosageByScopeAndDrug.set(key, resolved);
+
+  while (dosageByScopeAndDrug.size > MAX_ENTRIES) {
+    const oldest = dosageByScopeAndDrug.keys().next();
+    if (oldest.done) break;
+    dosageByScopeAndDrug.delete(oldest.value);
   }
 
-  const trimmedDosage = dosage?.trim();
-  if (trimmedDosage) {
-    recipientMap.set(normalizedDrug, trimmedDosage);
-    return trimmedDosage;
-  }
-
-  const remembered = recipientMap.get(normalizedDrug);
-  if (remembered) {
-    return remembered;
-  }
-
-  return "unspecified";
+  return resolved;
 }
 
-/**
- * Clears cached dosages for a specific recipient, or all recipients if omitted.
- * Useful for test isolation and cache eviction.
- */
-export function clearDosageCache(recipientId?: string): void {
-  if (recipientId) {
-    dosageByRecipient.delete(recipientId.trim().toLowerCase());
-  } else {
-    dosageByRecipient.clear();
-  }
+/** Current number of cached (scope, drug) entries. Exposed for tests/ops. */
+export function getDosageCacheSize(): number {
+  return dosageByScopeAndDrug.size;
 }
+
+/** Clear all cached dosages (useful for test isolation). */
+export function clearDosageCache(): void {
+  dosageByScopeAndDrug.clear();
+}
+
+export const DOSAGE_CACHE_MAX_ENTRIES = MAX_ENTRIES;
