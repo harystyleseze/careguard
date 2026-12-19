@@ -134,7 +134,35 @@ export class PharmacyPricingStore {
   }
 
   private migrate() {
-    runMigrations(this.db);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS pharmacies (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        distance_miles REAL NOT NULL CHECK (distance_miles >= 0)
+      );
+
+      CREATE TABLE IF NOT EXISTS drugs (
+        name TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL,
+        default_dosage TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS prices (
+        drug_name TEXT NOT NULL REFERENCES drugs(name) ON DELETE CASCADE,
+        pharmacy_id TEXT NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+        price REAL NOT NULL CHECK (price > 0),
+        PRIMARY KEY (drug_name, pharmacy_id)
+      );
+
+      -- The composite PRIMARY KEY (drug_name, pharmacy_id) already builds an
+      -- implicit index (sqlite_autoindex_prices_1) with drug_name as its leading
+      -- column. An explicit idx_prices_drug_name duplicates it: EXPLAIN QUERY PLAN
+      -- shows drug_name lookups use the PK index once the duplicate is gone, so
+      -- the extra index only adds write overhead and disk usage. Drop it on
+      -- databases created by older versions that still have it.
+      DROP INDEX IF EXISTS idx_prices_drug_name;
+      CREATE INDEX IF NOT EXISTS idx_prices_pharmacy_id ON prices(pharmacy_id);
+    `);
   }
 
   private seedIfEmpty(seedData: PharmacySeedData) {

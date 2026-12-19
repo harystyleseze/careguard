@@ -1,5 +1,15 @@
 # Grafana Dashboard Guide
 
+## Service ports (host → container)
+
+| Service | Host port | URL |
+|---|---|---|
+| Next.js dashboard | 3000 | http://localhost:3000 |
+| Grafana | **3030** | http://localhost:3030 |
+| Prometheus | 9090 | http://localhost:9090 |
+
+> The `docker-compose.yml` maps Grafana's internal port 3000 to host port **3030** so it does not conflict with the Next.js dashboard. Always use port 3030 to reach Grafana on the host.
+
 ## Accessing Grafana
 
 Grafana is provisioned via Docker Compose. Start it with:
@@ -8,7 +18,7 @@ Grafana is provisioned via Docker Compose. Start it with:
 docker compose up -d grafana
 ```
 
-Access the web UI at `http://localhost:3000` (default credentials: `admin` / `admin`).
+Access the web UI at `http://localhost:3030` (default credentials: `admin` / `admin`).
 
 Dashboards are loaded automatically from `docker/grafana/dashboards/` via the provisioning provider defined in `docker/grafana/provisioning/dashboards/careguard.yml`. The Prometheus datasource is configured in `docker/grafana/provisioning/datasources/prometheus.yml` and targets `http://prometheus:9090`.
 

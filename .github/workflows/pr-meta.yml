@@ -4,12 +4,27 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
+# Least-privilege: this workflow only reads repository contents.
+permissions:
+  contents: read
+
+# Cancel in-progress runs for the same PR when a new push arrives,
+# so superseded checks don't hold runners unnecessarily.
+concurrency:
+  group: pr-meta-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   block-pii-files:
     runs-on: ubuntu-latest
+    # A git diff against the base branch should finish in well under a minute.
+    # Cap at 5 minutes so a hung diff cannot hold a runner indefinitely.
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
+          # fetch-depth: 0 is required so git diff can compare HEAD against
+          # origin/<base_ref>.  A shallow clone would not have that ref.
           fetch-depth: 0
 
       - name: Check for blocked PII files under data/

@@ -27,8 +27,8 @@ import { createJsonBodyErrorHandler } from "../../shared/json-body-error.ts";
 import { metricsHandler, pharmacyUnknownDrugTotal } from "../../shared/metrics.ts";
 import type { PharmacyPricingStore } from "./db.ts";
 import { createPharmacyPricingStore } from "./db.ts";
-import { resolveRequestedDosage } from "./dosage.ts";
-import { PRICING_DATABASE, getPharmacyPrices, getAvailableDrugs, DEFAULT_ZIP_CODE } from "../../shared/pharmacy-pricing.ts";
+import { dosageScopeFromRequest, resolveRequestedDosage } from "./dosage.ts";
+import { PRICING_DATABASE, getPharmacyPrices, getAvailableDrugs } from "../../shared/pharmacy-pricing.ts";
 import {
   buildNoPricesFoundResponse,
   buildCompareResponse,
@@ -325,12 +325,13 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
 
     const query = parsedQuery.data as any;
     const drug = query.drug.trim().toLowerCase();
-    const recipient =
-      query.recipient ||
-      query.recipient_id ||
-      query.recipientId ||
-      (req.headers["x-recipient-id"] as string | undefined);
-    const dosage = resolveRequestedDosage(drug, query.dosage, recipient);
+    // Scope the dosage round-trip to the requesting recipient so one household's
+    // dosage never becomes another's default.
+    const dosage = resolveRequestedDosage(
+      drug,
+      query.dosage,
+      dosageScopeFromRequest(req),
+    );
 
     try {
       const prices = pricingStore.getPrices(drug);

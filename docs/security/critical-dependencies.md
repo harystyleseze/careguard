@@ -16,15 +16,15 @@ These packages sit on the payment execution path. A supply-chain compromise in a
 
 ## Monitoring
 
-These packages are reviewed weekly by `.github/workflows/sensitive-deps.yml`:
+These packages are reviewed weekly by the [sensitive-deps workflow](../../.github/workflows/sensitive-deps.yml):
 - Any new version triggers a CI failure requiring a human-reviewed PR before upgrading
-- `npm audit` runs on every push (`.github/workflows/ci.yml`) and fails on high/critical CVEs
-- A CycloneDX SBOM (`sbom.cdx.json`) is generated on every build and stored as a CI artifact
+- `npm audit` runs on pushes to `main`, pull requests targeting `main`, and weekly via the [security workflow](../../.github/workflows/security.yml), failing on high/critical CVEs
+- A CycloneDX SBOM (`sbom.cdx.json`) is generated weekly by the [sensitive-deps workflow](../../.github/workflows/sensitive-deps.yml) and stored as a CI artifact
 
 ## CVE Response Runbook
 
 ### 1. Detection
-- Automated: `npm audit` in CI fails with a high/critical advisory
+- Automated: `npm audit` in the [security workflow](../../.github/workflows/security.yml) fails with a high/critical advisory
 - Manual: GitHub Security Advisory, Dependabot alert, or vendor notification
 
 ### 2. Immediate triage (within 1 hour)
@@ -34,7 +34,7 @@ These packages are reviewed weekly by `.github/workflows/sensitive-deps.yml`:
 
 ### 3. Freeze auto-merge
 - If Dependabot proposes an upgrade for this package, **do not** let it auto-merge
-- Add the `security-review-required` label to block `dependabot-automerge.yml`
+- Add the `security-review-required` label to block [dependabot-automerge.yml](../../.github/workflows/dependabot-automerge.yml)
 
 ### 4. Emergency patch PR
 - Pin to the patched version (or the lowest unaffected version)

@@ -20,17 +20,30 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Check generated OpenAPI spec is up to date
+        run: |
+          npm run gen-openapi
+          git diff --exit-code -- docs/openapi.yml
+
+      - name: Type check
+        run: npx tsc --noEmit -p tsconfig.json && npx tsc --noEmit -p dashboard/tsconfig.json
 
       - name: Install dashboard dependencies
         run: npm ci
         working-directory: dashboard
 
       - name: Typecheck root
-        run: npx tsc --noEmit
+        # tsc --noEmit skips composite project references; use the project's
+        # own 'typecheck' script (tsc -b) so shared/ is included in the check.
+        run: npm run typecheck
 
       - name: Typecheck dashboard
         run: cd dashboard && npx tsc --noEmit
+
+      - name: Check runbook index
+        run: npm run check:runbook-index
 
       - name: Run tests
         run: npm run test:all

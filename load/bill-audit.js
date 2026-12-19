@@ -7,7 +7,7 @@
  * reusing load/agent-run.js's single-request pattern.
  *
  * Usage:
- *   pnpm load:bill-audit
+ *   npm run load:bill-audit
  *   # or directly:
  *   k6 run load/bill-audit.js
  *   BASE_URL=https://your-app.onrender.com k6 run load/bill-audit.js
