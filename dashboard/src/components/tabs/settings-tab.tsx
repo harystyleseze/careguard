@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { copyText } from "../../lib/clipboard";
+import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
 import type { CaregiverProfile, RecipientProfile } from "../../lib/types";
 import { RecipientWizard } from "../recipient-wizard";
 import { Toast } from "../primitives/toast";
@@ -54,13 +54,18 @@ export function SettingsTab({
   locale = "en",
 }: SettingsTabProps) {
   const t = getTranslations(locale);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const {
+    copiedId,
+    toastMsg,
+    setToastMsg,
+    toastFallback,
+    handleCopy,
+    dismissToast,
+  } = useCopyToClipboard();
   // Issue #1257: brief loading feedback while the parent refetches data for a
   // newly selected recipient. The switch completes when the parent applies the
   // selection (selectedRecipientId/recipient props update).
   const [switching, setSwitching] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [toastFallback, setToastFallback] = useState<string | undefined>(undefined);
   const [editing, setEditing] = useState(false);
   const [showWizard, setShowWizard] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -323,17 +328,6 @@ export function SettingsTab({
     setPostSaveChangedFields(changedBeforeSave);
   };
 
-  const handleCopy = async (text: string, id: string) => {
-    const result = await copyText(text);
-    if (result === "ok" || result === "fallback") {
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 2000);
-      return;
-    }
-    setToastMsg("Couldn't copy. Press Ctrl+C.");
-    setToastFallback(text);
-  };
-
   const readClass = "px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm";
   const editClass = "px-3 py-2 bg-white border border-sky-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500";
 
@@ -358,10 +352,7 @@ export function SettingsTab({
       <Toast
         message={toastMsg}
         fallbackText={toastFallback}
-        onDismiss={() => {
-          setToastMsg(null);
-          setToastFallback(undefined);
-        }}
+        onDismiss={dismissToast}
       />
       {showWizard && <RecipientWizard onClose={() => setShowWizard(false)} />}
       <div className="bg-white rounded-xl border border-slate-200 p-6">

@@ -26,6 +26,7 @@ import { useRecipients } from "../lib/useRecipients";
 import type { RecipientListItem } from "../lib/useRecipients";
 import { ConfigErrorPage } from "../components/config-error-page";
 import { AGENT_URL } from "../lib/agent-url";
+import { getRecipientInitials } from "../lib/recipient-initials";
 
 export default function Dashboard() {
   // In production, AGENT_URL is null when NEXT_PUBLIC_API_URL is unset.
@@ -44,12 +45,7 @@ export default function Dashboard() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const recipientInitials = recipient.name
-    .split(" ")
-    .map((c) => c[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
+  const recipientInitials = getRecipientInitials(recipient.name);
 
   const activeTab = useMemo<Tab>(() => {
     const tab = searchParams.get("tab");
