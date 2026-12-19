@@ -40,6 +40,9 @@ jobs:
       - name: Typecheck dashboard
         run: cd dashboard && npx tsc --noEmit
 
+      - name: Check runbook index
+        run: npm run check:runbook-index
+
       - name: Run tests
         run: npm run test:all
 

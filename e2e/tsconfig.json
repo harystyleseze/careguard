@@ -8,7 +8,8 @@
     "skipLibCheck": true,
     "types": ["node"],
     "paths": {
-      "@playwright/test": ["../dashboard/node_modules/@playwright/test"]
+      // E2E dependencies are installed from this package manifest and lockfile.
+      "@playwright/test": ["./node_modules/@playwright/test"]
     }
   },
   "include": ["**/*.ts"]
