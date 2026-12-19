@@ -83,7 +83,7 @@ If you experience:
 
 When making temperature changes:
 
-1. Run the eval test suite: `pnpm test agent/__tests__/llm-bill-fabrication.eval.test.ts`
+1. Run the eval test suite: `npm test -- agent/__tests__/llm-bill-fabrication.eval.test.ts`
 2. Compare token usage before/after
 3. Log the results and rationale in `CHANGELOG.md`
 
@@ -154,11 +154,23 @@ WARN: LLM token usage exceeds 50% of budget threshold
 ### Monitoring
 
 Check token consumption in metrics:
-```
-agent_llm_tokens_total{kind="prompt"} / agent_llm_tokens_total{kind="completion"}
-agentLlmContextUsageRatio (warns at 80% of context window)
+```promql
+agent_llm_tokens_total{kind="prompt"}
+agent_llm_tokens_total{kind="completion"}
+agentLlmContextUsageRatio  # warns at 80% of context window
 ```
 
-Run token analysis:
-```bash
-pnpm run check-llm-budget  # Shows token consumption by query type
+There is no `check-llm-budget` npm script. Inspect token consumption by query
+type (prompt vs. completion) directly from the `agent_llm_tokens_total` counter,
+which is labeled `kind`:
+
+```promql
+sum by (kind) (rate(agent_llm_tokens_total[5m]))
+```
+
+With the local Prometheus stack (`docker compose up`), open
+<http://localhost:9090>, paste the query above, and compare the `kind="prompt"`
+and `kind="completion"` series. The Overview dashboard's "LLM Tokens (24h)"
+panel uses the same metric — see
+[dashboard-guide.md](../observability/dashboard-guide.md). No build step or
+extra npm script is needed.

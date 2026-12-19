@@ -266,6 +266,37 @@ groups:
           runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/agent-cost-overrun.md"
 
   # -------------------------------------------------------------------------
+  # x402 settlement / tx-reference extraction
+  # -------------------------------------------------------------------------
+  - name: careguard-x402-settlement
+    rules:
+      - alert: X402SettlementFailureRateHigh
+        # Fire when more than 0.5 % of settlements fail to extract a tx
+        # reference over 5 min. Threshold rationale: SLO target is ≥ 99.5 %
+        # settlement success (slo.md). This is the settlement failure mode
+        # the SLI actually measures — payment rejections and policy blocks
+        # are tracked separately above and are not tx-extraction failures.
+        expr: |
+          (
+            sum(rate(x402_tx_extraction_failed_total[5m]))
+            /
+            (
+              sum(rate(x402_settlements_total[5m]))
+              + sum(rate(x402_tx_extraction_failed_total[5m]))
+            )
+          ) > 0.005
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "x402 settlement tx-extraction failure rate above 0.5 % (5 m window)"
+          description: >
+            {{ $value | humanizePercentage }} of x402 settlements are failing
+            to extract a transaction reference. Check the facilitator response
+            format and receipt-parsing logic.
+          runbook_url: "https://github.com/harystyleseze/careguard/blob/main/docs/runbooks/README.md"
+
+  # -------------------------------------------------------------------------
   # Agent queue depth / saturation
   # -------------------------------------------------------------------------
   - name: careguard-queue
