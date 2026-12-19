@@ -121,6 +121,19 @@ export function OverviewTab({
   // persisted spending tracker, so only treat them as pending when nothing
   // has been spent on queries either.
   const hasRun = agentResult !== null;
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!loading) {
+      setElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSec(Math.min(90, Math.floor((Date.now() - startedAt) / 1000)));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [loading]);
   const apiCostsPending =
     !hasRun && !spending?.spending.serviceFees && !spending?.transactionCount;
 
@@ -234,21 +247,41 @@ export function OverviewTab({
           />
         </div>
         {loading && (
-          <div className="mt-4 flex items-center gap-3 text-sm text-sky-600" aria-live="polite">
-            <div className="w-4 h-4 border-2 border-sky-600 border-t-transparent rounded-full animate-spin" />
-            {/* #1253: name the in-flight tool when the agent state has one,
-                fall back to the generic message otherwise. */}
-            {activeTool
-              ? t.tasks.workingStep.replace("{step}", activeTool)
-              : t.tasks.working}
-            {onCancelTask && (
-              <button
-                onClick={onCancelTask}
-                className="px-3 py-1 bg-red-50 text-red-600 rounded-lg text-xs font-medium hover:bg-red-100 cursor-pointer transition-all"
-              >
-                Cancel
-              </button>
-            )}
+          <div className="mt-4 space-y-2" aria-live="polite">
+            <div className="flex items-center gap-3 text-sm text-sky-600">
+              <div className="w-4 h-4 border-2 border-sky-600 border-t-transparent rounded-full animate-spin" />
+              {/* #1253: name the in-flight tool when the agent state has one,
+                  fall back to the generic message otherwise. */}
+              <span>
+                {activeTool
+                  ? t.tasks.workingStep.replace("{step}", activeTool)
+                  : t.tasks.working}
+              </span>
+              <span className="text-xs font-mono text-slate-500">
+                ({elapsedSec}s / 90s)
+              </span>
+              {onCancelTask && (
+                <button
+                  onClick={onCancelTask}
+                  className="px-3 py-1 bg-red-50 text-red-600 rounded-lg text-xs font-medium hover:bg-red-100 cursor-pointer transition-all"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Agent task elapsed time"
+              aria-valuemin={0}
+              aria-valuemax={90}
+              aria-valuenow={elapsedSec}
+              className="h-1.5 w-full max-w-md bg-sky-100 rounded-full overflow-hidden"
+            >
+              <div
+                className="h-full bg-sky-600 transition-all duration-300"
+                style={{ width: `${Math.min(100, Math.round((elapsedSec / 90) * 100))}%` }}
+              />
+            </div>
           </div>
         )}
       </div>

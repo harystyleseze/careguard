@@ -108,7 +108,14 @@
     "noPending": "No pending approvals.",
     "noPendingReassurance": "This is normal! The agent will create approval requests here for transactions above your approval threshold.",
     "autoApproveCountdown": "Auto-approve in {seconds}s",
-    "countdownExpired": "Time expired"
+    "countdownExpired": "Time expired",
+    "approve": "Approve",
+    "cancel": "Cancel",
+    "approveException": "Approve exception",
+    "denyException": "Deny exception",
+    "agentNotConnected": "Agent not connected.",
+    "howItWorksTitle": "How Approvals Work",
+    "howItWorksBody": "When the AI agent encounters a payment above the approval threshold, it pauses execution and requests caregiver approval here before submitting on Stellar."
   },
   "activity": {
     "title": "Transaction Log",
@@ -128,7 +135,7 @@
   },
   "wallet": {
     "title": "Agent Wallet",
-    "description": "This is the AI agent's Stellar wallet. It holds USDC for paying pharmacies, medical bills, and API query fees. All balances are on Stellar testnet.",
+    "description": "This is the AI agent's Stellar wallet. It holds USDC for paying pharmacies, medical bills, and API query fees. All balances are on {network}.",
     "agentWallet": "Agent Wallet (USDC)",
     "careRecipient": "Care Recipient",
     "usdcBalance": "USDC Balance",

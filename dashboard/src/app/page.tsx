@@ -126,6 +126,7 @@ export default function Dashboard() {
         agentInfoError={state.agentInfoError}
         spendingError={state.spendingError}
         transactionsError={state.transactionsError}
+        auditError={state.auditError}
         recipientsError={recipientsError}
       />
       <div className="max-w-7xl mx-auto px-4 py-6">
