@@ -243,7 +243,9 @@ Health checks are enabled on every service. Targets:
 | `prometheus`| `GET /-/ready`                                |
 | `grafana`   | `GET /api/health`                             |
 
-CPU and memory limits are set for every service so one runaway process cannot starve the host. Local-dev defaults: server and dashboard get 1 CPU and 1 GB each, redis 0.5 CPU and 256 MB, prometheus and grafana 0.5 CPU and 512 MB. Redis caps its dataset at `192mb` with `volatile-lru` eviction so only keys with a TTL expire. Raise the limits in `docker-compose.yml` if your machine can afford more. The server image defaults to `NODE_ENV=production`, and the dev override still sets `NODE_ENV=development` explicitly.
+Services are hardened: all Linux capabilities are dropped, `no-new-privileges` is set, and root filesystems are read-only with writable paths supplied by named volumes or tmpfs. `server` keeps `DAC_OVERRIDE` only to write the host-owned `./data` bind mount, and `redis` keeps `CHOWN`, `SETUID`, and `SETGID` so its entrypoint can chown the data volume and switch to the redis user. See the compose header for the exact list.
+
+Prometheus keeps 35 days of metrics by default. Set `PROMETHEUS_RETENTION_TIME` in `.env` to change the window. See [docs/observability/prometheus-retention.md](docs/observability/prometheus-retention.md) for the `remote_write` template and volume durability notes.
 
 Boot time on a warm Docker is ~30s (cold first build is much longer due to npm install). If the dashboard waits forever for `server: healthy`, check `docker compose logs server` — the most common cause is missing/invalid `OZ_FACILITATOR_API_KEY` or `AGENT_SECRET_KEY` in `.env`.
 

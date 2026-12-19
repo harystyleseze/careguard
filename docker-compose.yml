@@ -11,17 +11,19 @@
 #
 # See README.md "Docker dev" for full details and troubleshooting.
 #
-# Resource limits (issue #703): each service declares CPU and memory limits
-# plus reservations so one runaway service cannot starve the host. These are
-# sized for local-dev defaults:
-#   server     1.0 CPU / 1 GB limit, 0.25 CPU / 256 MB reserved
-#   dashboard  1.0 CPU / 1 GB limit, 0.25 CPU / 256 MB reserved
-#   redis      0.5 CPU / 256 MB limit, 0.10 CPU / 64 MB reserved
-#   prometheus 0.5 CPU / 512 MB limit, 0.10 CPU / 128 MB reserved
-#   grafana    0.5 CPU / 512 MB limit, 0.10 CPU / 128 MB reserved
-# Redis caps its own dataset at 192mb (below the 256 MB container limit) with
-# volatile-lru eviction, so only keys with a TTL (rate-limit windows) are
-# dropped; the agent pause flag and locks stay in memory.
+# Security hardening (issue #705):
+# - Every service drops all Linux capabilities and sets no-new-privileges.
+# - server re-adds DAC_OVERRIDE only because ./data is a host bind mount that
+#   may be owned by the host user; redis re-adds CHOWN/SETUID/SETGID so its
+#   entrypoint can chown the data volume and switch to the redis user.
+# - All root filesystems are read-only. Writable paths come from named
+#   volumes or tmpfs (/tmp, plus /app/.next/cache for the dashboard and
+#   /var/log/grafana for Grafana).
+#
+# Prometheus retention (issue #707): PROMETHEUS_RETENTION_TIME in .env
+# overrides the local TSDB window (default 35d). See
+# docs/observability/prometheus-retention.md and the commented remote_write
+# block in docker/prometheus/prometheus.yml for long-term storage.
 
 services:
   server:
@@ -59,6 +61,17 @@ services:
           memory: 256M
     restart: unless-stopped
     networks: [careguard]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Keep DAC_OVERRIDE only so the root process can write the host-owned
+    # ./data bind mount after dropping every other capability.
+    cap_add:
+      - DAC_OVERRIDE
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
       redis:
         condition: service_started
@@ -91,6 +104,15 @@ services:
           memory: 256M
     restart: unless-stopped
     networks: [careguard]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Next.js may write ISR/image caches here at runtime.
+      - /app/.next/cache
     depends_on:
       server:
         condition: service_healthy
@@ -119,13 +141,26 @@ services:
           memory: 64M
     restart: unless-stopped
     networks: [careguard]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The redis:7-alpine entrypoint chowns /data and drops to the redis user.
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /tmp
 
   prometheus:
     profiles: [monitoring]
     image: prom/prometheus:v2.55.0
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
-      - "--storage.tsdb.retention.time=35d"
+      # Default 35d covers the 30-day SLO windows; override in .env for prod.
+      - "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-35d}"
     volumes:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./docker/prometheus/recording-rules.yml:/etc/prometheus/recording-rules.yml:ro
@@ -147,6 +182,13 @@ services:
           memory: 128M
     restart: unless-stopped
     networks: [careguard]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
       server:
         condition: service_started
@@ -179,6 +221,14 @@ services:
           memory: 128M
     restart: unless-stopped
     networks: [careguard]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/log/grafana
     depends_on:
       prometheus:
         condition: service_healthy
