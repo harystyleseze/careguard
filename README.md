@@ -167,6 +167,12 @@ For a single-command boot of the full stack — server, dashboard, redis, promet
 # 1. Configure .env (same as above)
 cp .env.example .env
 
+# Grafana needs explicit admin credentials. Set both values in .env;
+# Compose stops with an error when either is missing or empty.
+# Generate a strong password with: openssl rand -base64 24
+#   GRAFANA_ADMIN_USER=admin
+#   GRAFANA_ADMIN_PASSWORD=<your strong password>
+
 # 2. Start everything (server + dashboard + redis + monitoring stack)
 docker compose up
 
@@ -174,9 +180,13 @@ docker compose up
 #   Dashboard:  http://localhost:3000
 #   Server:     http://localhost:3004
 #   Prometheus: http://localhost:9090
-#   Grafana:    http://localhost:3030  (admin / admin by default)
+#   Grafana:    http://localhost:3030  (log in with GRAFANA_ADMIN_USER / GRAFANA_ADMIN_PASSWORD from .env)
 #   Redis:      localhost:6379
 ```
+
+All published ports bind to `127.0.0.1` (localhost). The stack is not reachable from other hosts or from the LAN. Add a local override file with an explicit `ports:` entry only when you need remote access.
+
+Grafana has no default credentials and anonymous access stays disabled. Container logs use the `json-file` driver with rotation (`max-size: 10m`, `max-file: 3`), so each service keeps about 30 MB of logs at most.
 
 ### Seed data scripts
 
