@@ -1,2 +1,45 @@
+# GitHub uses the LAST matching pattern, so keep rules ordered from general to specific.
+# See CONTRIBUTING.md "Code Owner Review" for the required branch protection.
+
 # Default owner for all files in the repository
 * @harystyleseze
+
+# Payment path: agent tools and payment execution
+/agent/tools.ts                     @harystyleseze
+/agent/external-tools.ts            @harystyleseze
+/agent/payment-execution.ts         @harystyleseze
+/agent/mpp-client.ts                @harystyleseze
+/agent/spending-persistence.ts      @harystyleseze
+
+# Payment path: x402, MPP and Stellar
+/server.ts                          @harystyleseze
+/services/pharmacy-payment/         @harystyleseze
+/shared/x402-middleware.ts          @harystyleseze
+/shared/x402-verify-middleware.ts   @harystyleseze
+/shared/x402-signer.ts              @harystyleseze
+/shared/multisig.ts                 @harystyleseze
+/shared/stellar-fee.ts              @harystyleseze
+/shared/stellar-network.ts          @harystyleseze
+/shared/wallet-balance.ts           @harystyleseze
+
+# Wallet setup and key rotation
+/scripts/setup-wallets.ts           @harystyleseze
+/scripts/rotate-agent-wallet.ts     @harystyleseze
+
+# CI, release and repository policy
+/.github/                           @harystyleseze
+
+# Docker and deployment
+/Dockerfile                         @harystyleseze
+/dashboard/Dockerfile               @harystyleseze
+/docker-compose*.yml                @harystyleseze
+/.dockerignore                      @harystyleseze
+/docker/                            @harystyleseze
+/render.yaml                        @harystyleseze
+
+# Runtime and dependency pins
+/.nvmrc                             @harystyleseze
+/package.json                       @harystyleseze
+/package-lock.json                  @harystyleseze
+/dashboard/package.json             @harystyleseze
+/dashboard/package-lock.json        @harystyleseze
