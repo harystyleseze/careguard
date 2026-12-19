@@ -5,6 +5,8 @@
 - `docs/security/authn-authz.md` — authentication and authorization model for all externally reachable endpoints
 - `docs/security/threat-model-review.md` — review cadence, ownership, and event triggers
 - `docs/security/disclosure-policy.md` — coordinated disclosure timeline and SLA
+- `docs/security/license-compliance.md` — dependency license allowlist and how to request an exception
+- `docs/security/container-scanning.md` — Trivy image CVE gate and how to allowlist an unfixable CVE
 
 ## Threat Model
 
