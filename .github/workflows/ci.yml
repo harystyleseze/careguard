@@ -14,13 +14,12 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          check-latest: true
+          node-version-file: .nvmrc
           cache: "npm"
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: npm ci
 
       - name: Check generated OpenAPI spec is up to date
         run: |

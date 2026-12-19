@@ -24,14 +24,14 @@ of truth by CI. New development and dependency changes should use npm.
 
 ## Node.js Version Policy
 
-This project requires **Node.js 22** and will refuse to install on earlier versions.
+This project requires **Node.js 22.24.0 or a later 22.x** and will refuse to install on other versions. To move the pin, update `.nvmrc`, `engines` and `render.yaml` together.
 
 | Artifact | Pin |
 |----------|-----|
-| `.nvmrc` | `22` |
-| `package.json` `engines` | `>=22.0.0` |
-| CI matrix (`ci.yml`) | `[22]` (single version, no drift) |
-| `render.yaml` `NODE_VERSION` | `22` |
+| `.nvmrc` | `22.24.0` |
+| `package.json` `engines` | `>=22.24.0 <23` (enforced by `engine-strict` in `.npmrc`) |
+| CI workflows | read `.nvmrc` through `node-version-file` |
+| `render.yaml` `NODE_VERSION` | `22.24.0` |
 
 If you use [nvm](https://github.com/nvm-sh/nvm), running `nvm use` in the project root will activate the correct version automatically.
 
@@ -83,6 +83,70 @@ npm run inspect:pharmacy-db -- --drug lisinopril
 See [services/pharmacy-api/README.md](services/pharmacy-api/README.md) for schema details and how to update prices.
 
 When cutting a release, update [`docs/release/compatibility-matrix.md`](docs/release/compatibility-matrix.md) with the new version row (Node, SDK, and API contract versions). See [docs/release/versioning.md](docs/release/versioning.md) for the full release process.
+
+## npm Scripts
+
+Run `npm run help` for this list in the terminal. When you add a script, describe it in `scripts-info` in `package.json` and add a row here. Variables are documented in `.env.example`.
+
+| Script | What it does and needs |
+|--------|------------------------|
+| `preinstall` | Lifecycle hook: stops installs on Node below 22. |
+| `setup` | Create and fund Stellar testnet wallets. Needs: internet. |
+| `pharmacy-api` | Pharmacy price API (port 3001). Needs: PHARMACY_1_PUBLIC_KEY, OZ_FACILITATOR_API_KEY. |
+| `bill-audit-api` | Bill audit API (port 3002). Needs: BILL_PROVIDER_PUBLIC_KEY, OZ_FACILITATOR_API_KEY. |
+| `drug-api` | Drug interaction API (port 3003). Needs: PHARMACY_2_PUBLIC_KEY, OZ_FACILITATOR_API_KEY. |
+| `agent` | Standalone agent server (port 3004). Needs: LLM_API_KEY, AGENT_SECRET_KEY, CAREGIVER_TOKEN, OZ_FACILITATOR_API_KEY. |
+| `pharmacy-payment` | Pharmacy MPP payment server (port 3005). Needs: PHARMACY_1_PUBLIC_KEY, MPP_SECRET_KEY. |
+| `services` | Run the four APIs together. Needs: the variables of each. |
+| `start` | Unified server with all services. Needs: LLM_API_KEY, AGENT_SECRET_KEY, CAREGIVER_TOKEN, MPP_SECRET_KEY, PHARMACY_1_PUBLIC_KEY, BILL_PROVIDER_PUBLIC_KEY. |
+| `dev` | Same as start. |
+| `lint` | Type-check with tsc -b (same as typecheck). |
+| `typecheck` | Type-check with tsc -b. |
+| `build` | Compile the server to dist/. |
+| `help` | List every script. |
+| `gen-openapi` | Regenerate docs/openapi.yml. |
+| `gen-openapi:watch` | Regenerate docs/openapi.yml on changes. |
+| `validate:openapi` | Check docs/openapi.yml is valid and up to date. |
+| `test` | Run the root Vitest tests. |
+| `test:changed` | Run tests affected by your changes. Needs: git. |
+| `test:all` | Run root and dashboard tests. Needs: dashboard dependencies. |
+| `test:watch` | Run tests in watch mode. |
+| `e2e` | Playwright end-to-end tests. Needs: npm install in dashboard/ and e2e/, Chromium (npm --prefix e2e run install:browsers). |
+| `e2e:debug` | Playwright UI mode. Needs: same as e2e, plus a display. |
+| `load` | Agent run load test. Needs: k6, a running agent server, CAREGIVER_TOKEN. |
+| `load:agent-run-rotation` | Key rotation load test. Needs: k6, NEW_AGENT_SECRET_KEY, server started with the rotation hook (load/README.md). |
+| `load:bill-audit` | Bill audit load test. Needs: k6, bill-audit-api running. |
+| `load:pharmacy-compare` | Price comparison load test. Needs: k6, running server. |
+| `load:drug-interactions` | Drug interaction load test. Needs: k6, running server. |
+| `load:pharmacy-order` | Pharmacy order load test. Needs: k6, running server. |
+| `load:agent-stream` | Agent event stream load test. Needs: k6, running server. |
+| `check:env-vars` | Check .env.example variables are used in code. |
+| `check:env-sync` | Check .env.example matches the env var checker. |
+| `check:runbook-index` | Check the runbook index is complete. |
+| `check:vitest-lock` | Check vitest and coverage versions match. |
+| `check:orphaned-tests` | Find test files Vitest does not include. |
+| `simulate:spending-reset` | Simulate the daily spending reset. Optional: SPENDING_TIMEZONE. |
+| `drill:wallet-low` | Low-wallet drill; dry run unless --agent-url is given. |
+| `drill:rotate-secrets` | Secret rotation rehearsal (dry run); writes to the audit log. |
+| `generate:sample-bill` | Generate a sample medical bill PDF. |
+| `clear:stale-locks` | List stale lock files; --yes deletes them. |
+| `benchmark:investigations` | Benchmarks for issues #1323 and #1325. |
+| `benchmark:investigations:1319-1322` | Benchmarks for issues #1319-#1322. |
+| `benchmark:transactions` | Benchmark transaction pagination. |
+| `benchmark:security-middleware` | Benchmark security middleware overhead. |
+| `benchmark:scaling` | Benchmarks for issues #1295-#1298. |
+| `benchmark:pharmacy-compare` | Benchmark price comparison. |
+| `benchmark:pricing-fanout` | Benchmark pricing provider fan-out. |
+| `benchmark:spending-policy` | Benchmark spending policy checks. |
+| `benchmark:redis-rate-limit` | Benchmark rate-limit counters (mock Redis, no server needed). |
+| `benchmark:audit-log` | Benchmark audit log growth. |
+| `benchmark:agent-queue` | Benchmark agent queue concurrency with the mock LLM. |
+| `seed:recipients` | Seed synthetic care recipients into data/. |
+| `seed:orders` | Seed synthetic pharmacy orders into data/. |
+| `seed:adherence` | Seed adherence records. Needs: --recipient &lt;id&gt;. |
+| `reset:data` | Delete local data/ contents (prompts first). |
+| `docker:down:clean` | docker compose down -v, deleting volumes (prompts first). Needs: Docker. |
+| `inspect:pharmacy-db` | Summarise the local pharmacy SQLite database. Needs: existing database. |
 
 ## Test Layout
 
@@ -288,16 +352,16 @@ This prevents `.env.example` drift (new vars in one file but not the other).
 **Fix — exact command / file to check:**
 
 ```bash
-nvm install 22
-nvm use 22                 # reads .nvmrc:22 if present; otherwise nvm use 22
-node --version             # must print v22.x
+nvm install                # reads .nvmrc
+nvm use
+node --version             # must print v22.24.0 or a later v22
 rm -rf node_modules package-lock.json
 npm install --legacy-peer-deps   # root
 cd dashboard && npm install && cd ..
 npm run check:env-vars     # first-line diagnostic per scripts/check-env-vars.ts
 ```
 
-**Files to check:** `.nvmrc:1` (`22`), `package.json:6` `engines >=22`, `render.yaml:10` `NODE_VERSION=22`, `docs/adr/006-typescript-runtime.md:9`.
+**Files to check:** `.nvmrc:1` (`22.24.0`), `package.json:6` `engines >=22.24.0 <23`, `render.yaml:10` `NODE_VERSION=22.24.0`, `docs/adr/006-typescript-runtime.md:9`.
 
 ### 2. Friendbot rate limits during `npm run setup`
 
