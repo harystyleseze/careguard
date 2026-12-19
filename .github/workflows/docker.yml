@@ -5,6 +5,15 @@ on:
     tags:
       - "v*"
 
+# Serialize tag release builds so concurrent v* tag pushes never race on the
+# shared :buildcache ref or mutable :latest / semver-minor / semver-major tags.
+# Keyed on workflow + ref_type ("tag") rather than github.ref so distinct tags
+# pushed back-to-back share the same lock. cancel-in-progress is false so an
+# active release push is never aborted mid-publish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_type }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   packages: write
