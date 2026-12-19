@@ -25,6 +25,13 @@ const successRate = new Rate("success_rate");
 const runDuration = new Trend("agent_run_duration_ms", true);
 
 // --- Config ---
+// Latency/error budgets. Defaults keep the original local-run behaviour; the
+// k6 regression gate (.github/workflows/k6.yml, #683) sets tighter values so a
+// latency or error-rate regression fails the run.
+const P95_MS = Number(__ENV.K6_AGENT_RUN_P95_MS || 30000);
+const P99_MS = Number(__ENV.K6_AGENT_RUN_P99_MS || 30000);
+const MAX_HTTP_FAILED_RATE = Number(__ENV.K6_MAX_HTTP_FAILED_RATE || 0);
+
 export const options = {
   scenarios: {
     concurrent_runs: {
@@ -39,8 +46,10 @@ export const options = {
     errors_500: ["count==0"],
     // All requests must succeed
     success_rate: ["rate==1.0"],
-    // Each run should complete within 30s (mocked LLM is fast)
-    agent_run_duration_ms: ["p(95)<30000"],
+    // Each run should complete within the latency budget (mocked LLM is fast)
+    agent_run_duration_ms: [`p(95)<${P95_MS}`, `p(99)<${P99_MS}`],
+    // Transport/HTTP error rate (non-2xx/3xx responses, timeouts)
+    http_req_failed: [`rate<=${MAX_HTTP_FAILED_RATE}`],
   },
 };
 
@@ -124,7 +133,7 @@ export function handleSummary(data) {
     }
   }
 
-  return {
+  const outputs = {
     stdout: `
 === CareGuard Load Test Summary ===
 ${spendingNote}
@@ -135,4 +144,7 @@ Success rate: ${((data.metrics.success_rate?.values?.rate ?? 0) * 100).toFixed(1
 p95 duration: ${data.metrics.agent_run_duration_ms?.values?.["p(95)"]?.toFixed(0) ?? "?"}ms
 `,
   };
+  // Machine-readable summary for CI artifacts (#683).
+  if (__ENV.K6_SUMMARY_JSON) outputs[__ENV.K6_SUMMARY_JSON] = JSON.stringify(data, null, 2);
+  return outputs;
 }
