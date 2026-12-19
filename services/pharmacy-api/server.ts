@@ -323,7 +323,7 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       return;
     }
 
-    const query = parsedQuery.data as any;
+    const query: PharmacyCompareQuery = parsedQuery.data;
     const drug = query.drug.trim().toLowerCase();
     // Scope the dosage round-trip to the requesting recipient so one household's
     // dosage never becomes another's default.

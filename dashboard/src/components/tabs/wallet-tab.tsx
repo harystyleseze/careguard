@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { copyText } from "../../lib/clipboard";
+import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
 import { truncateAddress } from "../../lib/utils";
 import { Toast } from "../primitives/toast";
 import type { AgentInfo, SpendingData } from "../types";
@@ -106,9 +106,14 @@ export function WalletTab({
     consentSettings[currentCaregiver.role]?.wallet === false;
 
   const t = getTranslations(locale);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [toastFallback, setToastFallback] = useState<string | undefined>(undefined);
+  const {
+    copiedId,
+    toastMsg,
+    setToastMsg,
+    toastFallback,
+    handleCopy,
+    dismissToast,
+  } = useCopyToClipboard();
   const [fundingModalOpen, setFundingModalOpen] = useState(false);
 
   if (isRestricted) {
@@ -259,17 +264,6 @@ export function WalletTab({
     }
   };
 
-  const handleCopy = async (text: string, id: string) => {
-    const result = await copyText(text);
-    if (result === "ok" || result === "fallback") {
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 2000);
-      return;
-    }
-    setToastMsg("Couldn't copy. Press Ctrl+C.");
-    setToastFallback(text);
-  };
-
   return (
     <div
       role="tabpanel"
@@ -281,10 +275,7 @@ export function WalletTab({
       <Toast
         message={toastMsg}
         fallbackText={toastFallback}
-        onDismiss={() => {
-          setToastMsg(null);
-          setToastFallback(undefined);
-        }}
+        onDismiss={dismissToast}
       />
       <FundingModal
         isOpen={fundingModalOpen}

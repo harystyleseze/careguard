@@ -56,6 +56,11 @@ services:
         value: llama-3.3-70b-versatile
       - key: NODE_ENV
         value: production
+      # Opt in to the in-process wallet-balance scheduler (server.ts checks === "1").
+      # Render runs a single web process with no separate cron container, so this
+      # scheduler is the only low-balance check mechanism in production.
+      - key: WALLET_BALANCE_CHECK_ENABLED
+        value: "1"
       - key: ALLOWED_ORIGINS
         sync: false
       - key: REDIS_URL
@@ -70,7 +75,9 @@ services:
         value: http://localhost:3004
       - key: DRUG_INTERACTION_API_URL
         value: http://localhost:3004
-      - key: PHARMACY_PAYMENT_URL
+      # agent/tools.ts reads PHARMACY_PAYMENT_API_URL; the old PHARMACY_PAYMENT_URL
+      # key was ignored here. Single-process Render serves on localhost:3004.
+      - key: PHARMACY_PAYMENT_API_URL
         value: http://localhost:3004
       - key: MAX_SINGLE_TX_USDC
         value: "100"

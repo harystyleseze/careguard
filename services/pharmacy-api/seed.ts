@@ -15,6 +15,7 @@ export interface PharmacySeedData {
   prices: Array<{
     drug: string;
     pharmacyId: string;
+    zipCode: string;
     price: number;
   }>;
 }
@@ -22,7 +23,7 @@ export interface PharmacySeedData {
 // Dynamically construct seed data from the shared pricing database
 const pharmaciesMap = new Map<string, { id: string; name: string; distanceMiles: number }>();
 const drugsList: Array<{ name: string; displayName: string }> = [];
-const pricesList: Array<{ drug: string; pharmacyId: string; price: number }> = [];
+const pricesList: Array<{ drug: string; pharmacyId: string; zipCode: string; price: number }> = [];
 
 for (const [drugName, zipMap] of Object.entries(PRICING_DATABASE)) {
   drugsList.push({
@@ -30,8 +31,8 @@ for (const [drugName, zipMap] of Object.entries(PRICING_DATABASE)) {
     displayName: toDisplayName(drugName),
   });
 
-  const plist = zipMap[DEFAULT_ZIP_CODE] || zipMap["default"] || Object.values(zipMap)[0];
-  if (plist) {
+  for (const [zipCode, plist] of Object.entries(zipMap)) {
+    if (!plist) continue;
     for (const p of plist) {
       const distanceMiles = parseFloat(p.distance.replace(" mi", ""));
       if (!pharmaciesMap.has(p.id)) {
@@ -44,6 +45,7 @@ for (const [drugName, zipMap] of Object.entries(PRICING_DATABASE)) {
       pricesList.push({
         drug: drugName,
         pharmacyId: p.id,
+        zipCode,
         price: p.price,
       });
     }
