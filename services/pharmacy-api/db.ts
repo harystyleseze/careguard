@@ -150,8 +150,9 @@ export class PharmacyPricingStore {
       CREATE TABLE IF NOT EXISTS prices (
         drug_name TEXT NOT NULL REFERENCES drugs(name) ON DELETE CASCADE,
         pharmacy_id TEXT NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+        zip_code TEXT NOT NULL DEFAULT '90210',
         price REAL NOT NULL CHECK (price > 0),
-        PRIMARY KEY (drug_name, pharmacy_id)
+        PRIMARY KEY (drug_name, pharmacy_id, zip_code)
       );
 
       -- The composite PRIMARY KEY (drug_name, pharmacy_id) already builds an
@@ -162,6 +163,7 @@ export class PharmacyPricingStore {
       -- databases created by older versions that still have it.
       DROP INDEX IF EXISTS idx_prices_drug_name;
       CREATE INDEX IF NOT EXISTS idx_prices_pharmacy_id ON prices(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_prices_drug_zip ON prices(drug_name, zip_code);
     `);
   }
 
@@ -186,8 +188,8 @@ export class PharmacyPricingStore {
         VALUES (?, ?, ?)
       `);
       const insertPrice = this.db.prepare(`
-        INSERT INTO prices (drug_name, pharmacy_id, price)
-        VALUES (?, ?, ?)
+        INSERT INTO prices (drug_name, pharmacy_id, zip_code, price)
+        VALUES (?, ?, ?, ?)
       `);
 
       for (const pharmacy of seedData.pharmacies) {
@@ -210,6 +212,7 @@ export class PharmacyPricingStore {
         insertPrice.run(
           normalizeDrugName(price.drug),
           normalizePharmacyId(price.pharmacyId),
+          price.zipCode?.trim() || "90210",
           price.price,
         );
       }
@@ -330,25 +333,59 @@ export class PharmacyPricingStore {
     return Number(result.changes) > 0;
   }
 
-  getPrices(drugName: string): PharmacyPriceRecord[] {
+  getPrices(drugName: string, zipCode?: string): PharmacyPriceRecord[] {
     // Keep this SQLite lookup as the source of truth for GET /pharmacy/compare in both API entrypoints.
     const normalizedDrugName = normalizeDrugName(drugName);
-    const rows = this.db
-      .prepare(`
-        SELECT
-          d.name AS drug,
-          d.display_name AS displayName,
-          p.id AS pharmacyId,
-          p.name AS pharmacy,
-          p.distance_miles AS distanceMiles,
-          pr.price AS price
-        FROM prices pr
-        INNER JOIN drugs d ON d.name = pr.drug_name
-        INNER JOIN pharmacies p ON p.id = pr.pharmacy_id
-        WHERE d.name = ?
-        ORDER BY pr.price ASC, p.name ASC
-      `)
-      .all(normalizedDrugName) as unknown as PharmacyPriceRecord[];
+    const requestedZip = zipCode?.trim();
+    const query = `
+      SELECT
+        d.name AS drug,
+        d.display_name AS displayName,
+        p.id AS pharmacyId,
+        p.name AS pharmacy,
+        p.distance_miles AS distanceMiles,
+        pr.price AS price
+      FROM prices pr
+      INNER JOIN drugs d ON d.name = pr.drug_name
+      INNER JOIN pharmacies p ON p.id = pr.pharmacy_id
+      WHERE d.name = ? AND pr.zip_code = ?
+      ORDER BY pr.price ASC, p.name ASC
+    `;
+
+    let rows = (requestedZip
+      ? this.db.prepare(query).all(normalizedDrugName, requestedZip)
+      : []) as unknown as PharmacyPriceRecord[];
+
+    if (rows.length === 0) {
+      rows = this.db
+        .prepare(query)
+        .all(normalizedDrugName, "90210") as unknown as PharmacyPriceRecord[];
+    }
+    if (rows.length === 0) {
+      rows = this.db
+        .prepare(query)
+        .all(normalizedDrugName, "default") as unknown as PharmacyPriceRecord[];
+    }
+
+    if (rows.length === 0) {
+      rows = this.db
+        .prepare(`
+          SELECT
+            d.name AS drug,
+            d.display_name AS displayName,
+            p.id AS pharmacyId,
+            p.name AS pharmacy,
+            p.distance_miles AS distanceMiles,
+            MIN(pr.price) AS price
+          FROM prices pr
+          INNER JOIN drugs d ON d.name = pr.drug_name
+          INNER JOIN pharmacies p ON p.id = pr.pharmacy_id
+          WHERE d.name = ?
+          GROUP BY d.name, d.display_name, p.id, p.name, p.distance_miles
+          ORDER BY price ASC, p.name ASC
+        `)
+        .all(normalizedDrugName) as unknown as PharmacyPriceRecord[];
+    }
 
     if (rows.length === 0) {
       throw new Error(`Drug not found: ${drugName}`);
@@ -367,20 +404,22 @@ export class PharmacyPricingStore {
   upsertPrice(input: {
     drug: string;
     pharmacyId: string;
+    zipCode?: string;
     price: number;
   }): PharmacyPriceRecord {
     const drug = normalizeDrugName(input.drug);
     const pharmacyId = normalizePharmacyId(input.pharmacyId);
+    const zipCode = input.zipCode?.trim() || "90210";
 
     try {
       this.db
         .prepare(`
-          INSERT INTO prices (drug_name, pharmacy_id, price)
-          VALUES (?, ?, ?)
-          ON CONFLICT(drug_name, pharmacy_id) DO UPDATE SET
+          INSERT INTO prices (drug_name, pharmacy_id, zip_code, price)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(drug_name, pharmacy_id, zip_code) DO UPDATE SET
             price = excluded.price
         `)
-        .run(drug, pharmacyId, input.price);
+        .run(drug, pharmacyId, zipCode, input.price);
     } catch (error) {
       if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed")) {
         const drugExists = this.db
