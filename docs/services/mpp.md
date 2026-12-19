@@ -27,6 +27,9 @@ Client POST /pharmacy/order
 
 `Mppx` is configured with `Store.fileSystem(path)` so that in-flight payment challenge state
 (the mapping from challenge nonce → expected payment details) survives a process restart.
+This file is part of the canonical runtime-state inventory in
+[Data Storage Convention](../data/storage.md), which documents why everything under `data/`
+is gitignored.
 
 **Without persistence:** A crash between step 1 (402 issued) and step 2 (client re-POST) would lose
 the challenge state. When the process restarts and the client re-POSTs with the signed authorization,

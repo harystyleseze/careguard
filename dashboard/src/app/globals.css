@@ -9,6 +9,8 @@
   --warning: #f59e0b;
   --danger: #ef4444;
   --muted: #94a3b8;
+  --font-geist-sans: Arial;
+  --font-geist-mono: "Courier New";
 }
 
 @theme inline {
@@ -22,4 +24,14 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+/* Hide scrollbar but keep functionality */
+.scrollbar-hide {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;  /* Chrome, Safari and Opera */
 }

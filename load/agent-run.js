@@ -6,7 +6,7 @@
  * - Spending totals match the sum of tool-call amounts exactly
  *
  * Usage:
- *   pnpm load
+ *   npm run load
  *   # or directly:
  *   k6 run load/agent-run.js
  *

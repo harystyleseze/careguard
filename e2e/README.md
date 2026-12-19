@@ -17,25 +17,22 @@ All agent API calls (`/agent/run`, `/agent/profile`, `/agent/spending`, etc.) ar
 ## Running locally
 
 ```bash
-# From careguard/e2e/
-npx playwright install chromium   # first time only
-npx playwright test
+# Install the E2E package dependencies and Chromium (first time, or after changes)
+npm ci --prefix e2e
+npm run install:browsers --prefix e2e
 
-# Or from careguard/ root:
-cd e2e && npx playwright test
+# Run from careguard/ root
+npm run e2e
 ```
 
 The config starts the Next.js dashboard automatically on port 3000. If it's already running, it reuses the existing server.
 
 ## CI
 
-Set `PLAYWRIGHT_SKIP_WEBSERVER=true` and start the dashboard separately before running tests:
-
-```bash
-# In CI workflow:
-cd dashboard && npm run build && npm run start &
-cd e2e && PLAYWRIGHT_SKIP_WEBSERVER=true npx playwright test
-```
+The E2E workflow installs Playwright from `e2e/package.json` using its lockfile,
+builds and starts the dashboard, then invokes the root `e2e` script with
+`PLAYWRIGHT_SKIP_WEBSERVER=true`. The dashboard package remains responsible for
+the app runtime; the E2E package owns only the Playwright runner and test tooling.
 
 Screenshots and traces are uploaded on failure (configured in `playwright.config.ts`).
 

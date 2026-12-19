@@ -4,16 +4,18 @@ import {
   optionalFreeTextSchema,
   zipCodeSchema,
 } from "../../shared/free-text.ts";
-import {
-  type PharmacyPriceRecord,
-  toDisplayName,
-} from "./db.ts";
+import { logger } from "../../shared/logger.ts";
+import { DEFAULT_ZIP_CODE } from "../../shared/pharmacy-pricing.ts";
+import { toDisplayName } from "./db.ts";
 
 export const PharmacyCompareQuerySchema = z
   .object({
     drug: freeTextSchema("drug"),
     dosage: optionalFreeTextSchema("dosage"),
-    zip: zipCodeSchema.optional().default("90210"),
+    zip: zipCodeSchema.optional().default(DEFAULT_ZIP_CODE),
+    recipient: optionalFreeTextSchema("recipient"),
+    recipient_id: optionalFreeTextSchema("recipient_id"),
+    recipientId: optionalFreeTextSchema("recipientId"),
   })
   .strict();
 export type PharmacyCompareQuery = z.infer<typeof PharmacyCompareQuerySchema>;
@@ -51,63 +53,165 @@ export const PharmacyPriceSchema = z
   .strict();
 export type PharmacyPriceInput = z.infer<typeof PharmacyPriceSchema>;
 
+export const PharmacyPriceItemSchema = z.object({
+  pharmacyName: z.string(),
+  pharmacyId: z.string(),
+  price: z.number().positive(),
+  distance: z.number().nonnegative().nullable(),
+  inStock: z.boolean(),
+});
+
+export const NoPricesFoundResponseSchema = z.object({
+  error: z.string(),
+  code: z.literal("NOT_FOUND_DRUG"),
+});
+export type NoPricesFoundResponse = z.infer<typeof NoPricesFoundResponseSchema>;
+
+export function buildNoPricesFoundResponse(drug: string): NoPricesFoundResponse {
+  return NoPricesFoundResponseSchema.parse({
+    error: `No pricing records found for drug: ${drug}`,
+    code: "NOT_FOUND_DRUG",
+  });
+}
+
+export const PharmacyCompareResponseSchema = z.object({
+  drug: z.string(),
+  dosage: z.string(),
+  zipCode: z.string(),
+  usedZipCode: z.string(),
+  isFallbackZip: z.boolean(),
+  queryTimestamp: z.string(),
+  protocol: z.object({
+    name: z.string(),
+    network: z.string(),
+    price: z.string(),
+    payTo: z.string(),
+  }),
+  prices: z.array(PharmacyPriceItemSchema),
+  cheapest: z.object({
+    pharmacyName: z.string(),
+    pharmacyId: z.string(),
+    price: z.number().positive(),
+    distance: z.number().nonnegative().nullable(),
+  }),
+  mostExpensive: z.object({
+    pharmacyName: z.string(),
+    pharmacyId: z.string(),
+    price: z.number().positive(),
+    distance: z.number().nonnegative().nullable(),
+  }),
+  potentialSavings: z.number().nonnegative(),
+  savingsPercent: z.number().nonnegative(),
+});
+export type PharmacyCompareResponse = z.infer<typeof PharmacyCompareResponseSchema>;
+
+export const X402_PROTOCOL_PRICE = "$0.002";
+
+type PharmacyComparePrice = {
+  displayName?: unknown;
+  pharmacy?: unknown;
+  pharmacyName?: unknown;
+  pharmacyId?: unknown;
+  id?: unknown;
+  price?: unknown;
+  distanceMiles?: unknown;
+  distance?: unknown;
+};
+
 export function buildCompareResponse(options: {
   drug: string;
   dosage: string;
   zip: string;
+  usedZipCode?: string;
+  isFallbackZip?: boolean;
   payTo: string;
   network: string;
-  prices: PharmacyPriceRecord[];
-  protocolPrice?: string;
-}) {
-  const zipVariance = parseInt(options.zip.slice(-2), 10) % 10;
-  const adjustedPrices = options.prices.map((price, index) => ({
-    ...price,
-    adjustedDistanceMiles:
-      price.distanceMiles + zipVariance * 0.5 + index * 0.3,
-  }));
+  prices: PharmacyComparePrice[];
+  protocolPrice: string;
+}): PharmacyCompareResponse {
+  if (options.prices.length === 0) {
+    throw new Error("Cannot build a pharmacy comparison without prices");
+  }
 
-  const sorted = [...adjustedPrices].sort((left, right) => left.price - right.price);
+  const usedZipCode = options.usedZipCode ?? options.zip;
+  const isFallbackZip = options.isFallbackZip ?? (usedZipCode !== options.zip);
+
+  const formattedPrices = options.prices.map((p) => {
+    const distance = normalizeDistance(p);
+
+    return {
+      pharmacyName: p.pharmacy || p.pharmacyName,
+      pharmacyId: p.pharmacyId || p.id,
+      price: Number(p.price),
+      distance: distance === null ? null : +distance.toFixed(1),
+      inStock: true,
+    };
+  });
+
+  const sorted = [...formattedPrices].sort((a, b) => a.price - b.price);
   const cheapest = sorted[0];
   const mostExpensive = sorted[sorted.length - 1];
 
-  return {
-    drug:
-      sorted[0]?.displayName ||
-      toDisplayName(options.drug.trim().toLowerCase()),
+  const response = {
+    drug: options.prices[0]?.displayName || toDisplayName(options.drug.trim().toLowerCase()),
     dosage: options.dosage,
     zipCode: options.zip,
-    usedZipCode: true,
+    usedZipCode,
+    isFallbackZip,
     queryTimestamp: new Date().toISOString(),
     protocol: {
       name: "x402",
       network: options.network,
-      price: options.protocolPrice ?? "$0.002",
+      price: options.protocolPrice,
       payTo: options.payTo,
     },
-    prices: sorted.map((price) => ({
-      pharmacyName: price.pharmacy,
-      pharmacyId: price.pharmacyId,
-      price: price.price,
-      distance: +price.adjustedDistanceMiles.toFixed(1),
-      inStock: true,
-    })),
+    prices: sorted,
     cheapest: {
-      pharmacyName: cheapest.pharmacy,
+      pharmacyName: cheapest.pharmacyName,
       pharmacyId: cheapest.pharmacyId,
       price: cheapest.price,
-      distance: +cheapest.adjustedDistanceMiles.toFixed(1),
+      distance: cheapest.distance,
     },
     mostExpensive: {
-      pharmacyName: mostExpensive.pharmacy,
+      pharmacyName: mostExpensive.pharmacyName,
       pharmacyId: mostExpensive.pharmacyId,
       price: mostExpensive.price,
-      distance: +mostExpensive.adjustedDistanceMiles.toFixed(1),
+      distance: mostExpensive.distance,
     },
     potentialSavings: +(mostExpensive.price - cheapest.price).toFixed(2),
-    savingsPercent: +(
-      (1 - cheapest.price / mostExpensive.price) *
-      100
-    ).toFixed(1),
+    savingsPercent: +( (1 - cheapest.price / mostExpensive.price) * 100 ).toFixed(1),
   };
+
+  return PharmacyCompareResponseSchema.parse(response);
+}
+
+function normalizeDistance(price: {
+  pharmacyId?: unknown;
+  id?: unknown;
+  distanceMiles?: unknown;
+  distance?: unknown;
+}): number | null {
+  for (const value of [price.distanceMiles, price.distance]) {
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+      return value;
+    }
+
+    if (typeof value === "string") {
+      const match = value.match(/^\s*(\d+(?:\.\d+)?)\s*(?:mi)?\s*$/i);
+      if (match) {
+        const distance = Number(match[1]);
+        if (Number.isFinite(distance)) return distance;
+      }
+    }
+  }
+
+  logger.warn(
+    {
+      pharmacyId: price.pharmacyId ?? price.id,
+      distanceMiles: price.distanceMiles,
+      distance: price.distance,
+    },
+    "Unable to normalize pharmacy distance; returning null",
+  );
+  return null;
 }
