@@ -17,7 +17,7 @@
     "services": "concurrently --kill-others-on-fail \"npm run pharmacy-api\" \"npm run bill-audit-api\" \"npm run drug-api\" \"npm run pharmacy-payment\"",
     "start": "node --import tsx server.ts",
     "dev": "node --import tsx server.ts",
-    "lint": "tsc --noEmit",
+    "lint": "tsc -b",
     "typecheck": "tsc -b",
     "build": "tsc -p tsconfig.build.json",
     "gen-openapi": "node --import tsx scripts/gen-openapi.ts",
