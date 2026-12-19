@@ -54,6 +54,16 @@ For a full runtime flow diagram, module map, and integration details, see [docs/
 
 For deployment topology (Docker Compose and Render), see [docs/deployment/topology.md](docs/deployment/topology.md).
 
+Release images on GHCR are signed with cosign (keyless) and carry SLSA provenance and an SPDX SBOM. To check one before you deploy it:
+
+```sh
+cosign verify ghcr.io/harystyleseze/careguard@sha256:<digest> \
+  --certificate-identity-regexp '^https://github.com/harystyleseze/careguard/\.github/workflows/docker\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+See [docs/security/container-supply-chain.md](docs/security/container-supply-chain.md) for the provenance and SBOM checks.
+
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
