@@ -25,13 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # package-lock.json is the authoritative lockfile for security scanning and CI:
-      # .github/dependabot.yml only configures the npm ecosystem (not pnpm), so
-      # using `npm ci` ensures CodeQL analyzes the exact dependency graph shipped
-      # in production and kept up to date by Dependabot.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: "npm"
 
       - name: Install dependencies

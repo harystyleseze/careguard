@@ -6,6 +6,7 @@
   "engines": {
     "node": ">=22"
   },
+  "packageManager": "npm@10.9.9",
   "scripts": {
     "preinstall": "node -e \"const v=parseInt(process.versions.node);if(v<22){process.stderr.write('Node.js 22 or later is required (found '+process.version+').\\n');process.exit(1);}\"",
     "setup": "node --import tsx scripts/setup-wallets.ts",
