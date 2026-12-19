@@ -323,7 +323,7 @@ export function createPharmacyApp(options: PharmacyAppOptions) {
       return;
     }
 
-    const query = parsedQuery.data as any;
+    const query: PharmacyCompareQuery = parsedQuery.data;
     const drug = query.drug.trim().toLowerCase();
     const recipient =
       query.recipient ||
