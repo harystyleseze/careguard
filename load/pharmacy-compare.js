@@ -6,7 +6,7 @@
  * under concurrent reads, verify ranking consistency, and gate latency/error budgets.
  *
  * Usage:
- *   pnpm load:pharmacy-compare
+ *   npm run load:pharmacy-compare
  *   # or directly:
  *   k6 run load/pharmacy-compare.js
  *   BASE_URL=https://your-app.onrender.com k6 run load/pharmacy-compare.js

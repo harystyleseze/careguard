@@ -8,7 +8,7 @@
  *   3. Record returned interaction-pair counts across the load run
  *
  * Usage:
- *   pnpm load:drug-interactions
+ *   npm run load:drug-interactions
  *   # or directly:
  *   k6 run load/drug-interactions.js
  *   BASE_URL=https://your-app.onrender.com k6 run load/drug-interactions.js
@@ -25,7 +25,7 @@
  * with the payment middleware bypassed (remove or mock applyX402Middleware).
  *
  * CI / manual runs:
- *   pnpm load:drug-interactions                              # localhost:3003
+ *   npm run load:drug-interactions                              # localhost:3003
  *   BASE_URL=http://staging:3003 k6 run load/drug-interactions.js
  */
 
