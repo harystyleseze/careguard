@@ -10,6 +10,18 @@
 #   docker compose down -v # clean tear-down (drops volumes)
 #
 # See README.md "Docker dev" for full details and troubleshooting.
+#
+# Resource limits (issue #703): each service declares CPU and memory limits
+# plus reservations so one runaway service cannot starve the host. These are
+# sized for local-dev defaults:
+#   server     1.0 CPU / 1 GB limit, 0.25 CPU / 256 MB reserved
+#   dashboard  1.0 CPU / 1 GB limit, 0.25 CPU / 256 MB reserved
+#   redis      0.5 CPU / 256 MB limit, 0.10 CPU / 64 MB reserved
+#   prometheus 0.5 CPU / 512 MB limit, 0.10 CPU / 128 MB reserved
+#   grafana    0.5 CPU / 512 MB limit, 0.10 CPU / 128 MB reserved
+# Redis caps its own dataset at 192mb (below the 256 MB container limit) with
+# volatile-lru eviction, so only keys with a TTL (rate-limit windows) are
+# dropped; the agent pause flag and locks stay in memory.
 
 services:
   server:
@@ -37,6 +49,14 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
     restart: unless-stopped
     networks: [careguard]
     depends_on:
@@ -61,6 +81,14 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
     restart: unless-stopped
     networks: [careguard]
     depends_on:
@@ -69,7 +97,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    # maxmemory stays below the container limit (256 MB) so Redis evicts
+    # expired-window keys before the container hits the cgroup OOM boundary.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "volatile-lru"]
     ports:
       - "6379:6379"
     volumes:
@@ -79,6 +109,14 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+        reservations:
+          cpus: "0.10"
+          memory: 64M
     restart: unless-stopped
     networks: [careguard]
 
@@ -99,6 +137,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
     restart: unless-stopped
     networks: [careguard]
     depends_on:
@@ -123,6 +169,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
     restart: unless-stopped
     networks: [careguard]
     depends_on:
