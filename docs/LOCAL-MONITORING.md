@@ -1,6 +1,8 @@
 # Local Monitoring (Grafana + Prometheus)
 
-Local Grafana and Prometheus are provisioned via Docker Compose for debugging agent, API, and Stellar payment performance. See [README.md — Docker dev](../README.md#docker-dev-one-command) for boot instructions (`docker compose up`, Grafana at `http://localhost:3030` with `admin`/`admin`, Prometheus at `http://localhost:9090`).
+Local Grafana and Prometheus are provisioned via Docker Compose for debugging agent, API, and Stellar payment performance. See [README.md — Docker dev](../README.md#docker-dev-one-command) for boot instructions (`docker compose up`, Grafana at `http://localhost:3030` with the `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` values from `.env`, Prometheus at `http://localhost:9090`).
+
+Grafana has no default credentials: set `GRAFANA_ADMIN_USER` and a strong `GRAFANA_ADMIN_PASSWORD` in `.env` before you run Compose. Compose stops with an error when either value is missing or empty. Generate a password with `openssl rand -base64 24`.
 
 ## Provisioned Grafana Dashboards
 
@@ -99,7 +101,7 @@ Recording rules pre-aggregating SLI burn-rate series (`careguard:<sli>:<kind>_ra
 ## Running and Verifying Locally
 
 ```bash
-cp .env.example .env   # ensure OZ_FACILITATOR_API_KEY, AGENT_SECRET_KEY, etc.
+cp .env.example .env   # ensure OZ_FACILITATOR_API_KEY, AGENT_SECRET_KEY, GRAFANA_ADMIN_PASSWORD, etc.
 docker compose up -d   # or docker compose up for foreground logs
 # Verify
 curl -s http://localhost:3004/metrics | head      # raw Prometheus exposition
@@ -107,7 +109,7 @@ curl -s http://localhost:9090/-/ready             # Prometheus ready
 curl -s http://localhost:3030/api/health          # Grafana healthy
 # Open UIs
 # Prometheus: http://localhost:9090  (query e.g. rate(agent_runs_total[5m]))
-# Grafana:    http://localhost:3030  (admin / admin)
+# Grafana:    http://localhost:3030  (GRAFANA_ADMIN_USER / GRAFANA_ADMIN_PASSWORD from .env)
 docker compose down -v   # tear down and drop volumes (spending log, redis, Grafana)
 ```
 

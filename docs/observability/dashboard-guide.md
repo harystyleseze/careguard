@@ -18,7 +18,7 @@ Grafana is provisioned via Docker Compose. Start it with:
 docker compose up -d grafana
 ```
 
-Access the web UI at `http://localhost:3030` (default credentials: `admin` / `admin`).
+Access the web UI at `http://localhost:3030`. Log in with the `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` values from `.env`. There are no default credentials: Compose fails fast when either value is unset or empty, and anonymous access is disabled.
 
 Dashboards are loaded automatically from `docker/grafana/dashboards/` via the provisioning provider defined in `docker/grafana/provisioning/dashboards/careguard.yml`. The Prometheus datasource is configured in `docker/grafana/provisioning/datasources/prometheus.yml` and targets `http://prometheus:9090`.
 
