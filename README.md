@@ -243,6 +243,8 @@ Health checks are enabled on every service. Targets:
 | `prometheus`| `GET /-/ready`                                |
 | `grafana`   | `GET /api/health`                             |
 
+CPU and memory limits are set for every service so one runaway process cannot starve the host. Local-dev defaults: server and dashboard get 1 CPU and 1 GB each, redis 0.5 CPU and 256 MB, prometheus and grafana 0.5 CPU and 512 MB. Redis caps its dataset at `192mb` with `volatile-lru` eviction so only keys with a TTL expire. Raise the limits in `docker-compose.yml` if your machine can afford more. The server image defaults to `NODE_ENV=production`, and the dev override still sets `NODE_ENV=development` explicitly.
+
 Boot time on a warm Docker is ~30s (cold first build is much longer due to npm install). If the dashboard waits forever for `server: healthy`, check `docker compose logs server` — the most common cause is missing/invalid `OZ_FACILITATOR_API_KEY` or `AGENT_SECRET_KEY` in `.env`.
 
 See [docs/observability/health-checks.md](docs/observability/health-checks.md) for the `/health` and `/ready` response schemas and what each dependency check means.
