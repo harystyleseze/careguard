@@ -51,6 +51,14 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
     restart: unless-stopped
     networks: [careguard]
     security_opt:
@@ -86,6 +94,14 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
     restart: unless-stopped
     networks: [careguard]
     security_opt:
@@ -103,7 +119,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    # maxmemory stays below the container limit (256 MB) so Redis evicts
+    # expired-window keys before the container hits the cgroup OOM boundary.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "volatile-lru"]
     ports:
       - "6379:6379"
     volumes:
@@ -113,6 +131,14 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+        reservations:
+          cpus: "0.10"
+          memory: 64M
     restart: unless-stopped
     networks: [careguard]
     security_opt:
@@ -146,6 +172,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
     restart: unless-stopped
     networks: [careguard]
     security_opt:
@@ -177,6 +211,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
     restart: unless-stopped
     networks: [careguard]
     security_opt:
