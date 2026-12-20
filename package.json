@@ -142,7 +142,7 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "mppx": "^0.6.5",
-    "next": "^16.2.9",
+    "next": "^16.5.3",
     "node-cron": "^3.0.3",
     "openai": "^6.36.0",
     "pdf-parse": "^2.4.5",
