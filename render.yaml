@@ -8,7 +8,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
-        value: "22"
+        value: "22.24.0"
       - key: PORT
         value: "3004"
       - key: STELLAR_NETWORK

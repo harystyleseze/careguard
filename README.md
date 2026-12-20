@@ -111,6 +111,7 @@ For deployment topology (Docker Compose and Render), see [docs/deployment/topolo
 - [Caregiver FAQ](docs/guides/faq.md)
 - [Approvals tab guide for caregivers](docs/guides/approvals-tab.md)
 - [Quick start setup guide](QUICKSTART.md)
+- [npm scripts and their prerequisites](CONTRIBUTING.md#npm-scripts) (or run `npm run help`)
 - [Architecture overview](docs/ARCHITECTURE.md)
 - [Spending policy for caregivers](docs/guides/spending-policy-for-caregivers.md)
 - [Spending policy technical reference](docs/SPENDING-POLICY.md)
