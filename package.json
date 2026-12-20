@@ -4,7 +4,7 @@
   "description": "AI agent for elderly care financial coordination on Stellar",
   "main": "index.js",
   "engines": {
-    "node": ">=22.24.0 <23"
+    "node": ">=22.24.0 <25"
   },
   "packageManager": "npm@10.9.9",
   "scripts": {
