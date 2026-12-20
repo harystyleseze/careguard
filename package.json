@@ -26,6 +26,8 @@
     "validate:openapi": "node --import tsx scripts/validate-openapi.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check:audit": "node --import tsx scripts/check-audit.ts",
     "e2e": "npm --prefix e2e test -- --config playwright.config.ts",
     "e2e:debug": "npm --prefix e2e run test:headed -- --ui --config playwright.config.ts",
     "load": "k6 run load/agent-run.js",

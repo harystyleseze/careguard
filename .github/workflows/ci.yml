@@ -45,11 +45,34 @@ jobs:
       - name: Check runbook index
         run: npm run check:runbook-index
 
-      - name: Run tests
-        run: npm run test:all
+      - name: Run tests with coverage gate (#672)
+        # Runs the root + dashboard workspace under coverage; thresholds in
+        # vitest.config.ts fail the step on regression. The text-summary
+        # reporter prints the coverage totals in this log.
+        run: npm run test:coverage
+
+      - name: Upload coverage report (#673)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            coverage/lcov.info
+            coverage/coverage-summary.json
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Verify vitest/@vitest/coverage-v8 are version-locked (#1395)
         run: npm run check:vitest-lock
 
       - name: Check for orphaned test files (#994)
         run: npm run check:orphaned-tests
+
+      - name: Security audit (fail on high/critical) (#671)
+        # Runs after tests so audit findings never hide test/coverage results.
+        if: ${{ !cancelled() }}
+        # No `|| true`: the gate exits 1 on high/critical advisories and 2 if
+        # npm audit cannot reach the registry after retries (fails closed).
+        run: |
+          npm run check:audit
+          npm run check:audit -- --prefix dashboard
