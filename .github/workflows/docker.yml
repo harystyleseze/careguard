@@ -92,6 +92,7 @@ jobs:
             org.opencontainers.image.title=CareGuard
             org.opencontainers.image.description=AI agent for elderly care financial coordination on Stellar
             org.opencontainers.image.vendor=${{ github.repository_owner }}
+            org.opencontainers.image.licenses=MIT
 
       # --- CVE gate (#684) -------------------------------------------------
       # Build the runner-platform image locally and scan it with Trivy before
