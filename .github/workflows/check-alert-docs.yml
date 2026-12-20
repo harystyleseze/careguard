@@ -1,0 +1,21 @@
+name: Check Alert Documentation
+
+on:
+  pull_request:
+    paths:
+      - 'docs/observability/slo.md'
+      - 'docker/prometheus/rules.yml'
+      - 'scripts/check-alert-docs.ts'
+  push:
+    branches: [main]
+
+jobs:
+  check-alert-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --legacy-peer-deps
+      - run: npm run check:alert-docs

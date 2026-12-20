@@ -14,30 +14,49 @@ See [QUICKSTART.md](QUICKSTART.md) for full environment setup.
 
 ## Package Manager
 
-**npm is the authoritative package manager for this repository.** Root and
-dashboard CI installs use the corresponding `package-lock.json` files with
-`npm ci`; update those lockfiles with npm when changing dependencies.
-
-The root `pnpm-lock.yaml` and `pnpm-workspace.yaml` are legacy compatibility
-artifacts for older local workflows and are not updated or used as the source
-of truth by CI. New development and dependency changes should use npm.
+**npm is the only package manager for this repository**, pinned by the
+`packageManager` field in `package.json`. The root, `dashboard/` and `e2e/`
+projects each have their own `package-lock.json`, and CI installs them with
+`npm ci`. Update the matching lockfile with npm when changing dependencies, and
+do not commit `pnpm-lock.yaml` or `yarn.lock`.
 
 ## Node.js Version Policy
 
 This project requires **Node.js 22.24.0 or a later 22.x** and will refuse to install on other versions. To move the pin, update `.nvmrc`, `engines` and `render.yaml` together.
 
+`.nvmrc` is the single source of truth for the Node.js major version. Workflows
+read it through `node-version-file`; do not hard-code `node-version` in them.
+When changing it, update the other pins below in the same pull request.
+
 | Artifact | Pin |
 |----------|-----|
-| `.nvmrc` | `22.24.0` |
-| `package.json` `engines` | `>=22.24.0 <23` (enforced by `engine-strict` in `.npmrc`) |
-| CI workflows | read `.nvmrc` through `node-version-file` |
-| `render.yaml` `NODE_VERSION` | `22.24.0` |
+| `.nvmrc` | `22` |
+| `package.json` `engines` | `>=22` |
+| GitHub Actions workflows | read from `.nvmrc` |
+| Dockerfiles, Compose, devcontainer | `22` image tags |
+| `render.yaml` `NODE_VERSION` | `22` |
 
 If you use [nvm](https://github.com/nvm-sh/nvm), running `nvm use` in the project root will activate the correct version automatically.
 
 To reproduce a production-only bug locally, see [docs/RENDER-LOCAL-PARITY.md](docs/RENDER-LOCAL-PARITY.md) for a full mapping of `render.yaml` settings to their `.env` equivalents.
 
 **Why Node 22?** The server and agent entry-points use `--experimental-strip-types` and `--experimental-transform-types`, which reached stable shape in Node 22. Running on Node 20 will fail silently in some code paths and loudly in others.
+
+## Code Owner Review
+
+[`.github/CODEOWNERS`](.github/CODEOWNERS) assigns owners to the payment path and
+to CI, release and Docker files. GitHub applies the **last** matching pattern, so
+add new rules below broader ones.
+
+CODEOWNERS only requests reviews. To make them mandatory, a repository admin must
+protect `main` (Settings → Branches, or Settings → Rules → Rulesets) with:
+
+- Require a pull request before merging
+- Require review from Code Owners
+- Require status checks to pass, including `ci`
+
+Every owner listed must have write access to the repository, otherwise GitHub
+ignores them for review requests.
 
 ## Development Workflow
 
