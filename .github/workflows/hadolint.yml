@@ -1,0 +1,68 @@
+name: Hadolint
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - "dashboard/Dockerfile"
+      - ".hadolint.yaml"
+      - ".dockerignore"
+      - ".github/workflows/hadolint.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - "dashboard/Dockerfile"
+      - ".hadolint.yaml"
+      - ".dockerignore"
+      - ".github/workflows/hadolint.yml"
+  workflow_dispatch:
+
+# Cancel superseded lint runs on the same PR/branch to avoid wasted CI minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Default to zero permissions; grant only least-privilege scopes per job.
+permissions: {}
+
+jobs:
+  lint:
+    name: Lint ${{ matrix.dockerfile }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: root
+            dockerfile: Dockerfile
+          - name: dashboard
+            dockerfile: dashboard/Dockerfile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run Hadolint
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        timeout-minutes: 3
+        with:
+          dockerfile: ${{ matrix.dockerfile }}
+          config: ./.hadolint.yaml
+          format: sarif
+          output-file: hadolint-${{ matrix.name }}.sarif
+          failure-threshold: warning
+
+      - name: Upload SARIF results
+        if: ${{ always() && hashFiles(format('hadolint-{0}.sarif', matrix.name)) != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: github/codeql-action/upload-sarif@v4
+        timeout-minutes: 2
+        with:
+          sarif_file: hadolint-${{ matrix.name }}.sarif
+          category: hadolint-${{ matrix.name }}

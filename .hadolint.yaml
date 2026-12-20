@@ -1,0 +1,18 @@
+# Hadolint configuration for CareGuard Dockerfiles (Dockerfile, dashboard/Dockerfile).
+# Fail CI on warnings and errors while keeping info/style recommendations non-blocking.
+failure-threshold: warning
+
+# Restrict base images to trusted container registries (DL3026).
+trustedRegistries:
+  - docker.io
+  - ghcr.io
+
+# Accepted rule ignores — security rules (DL3002 root user, DL3006/DL3007 untagged/latest,
+# DL3016 npm pinning, DL3019 apk --no-cache, DL3025 exec-form CMD) remain enforced.
+ignored:
+  # Alpine apk mirrors prune superseded patch versions; pinning exact apk versions
+  # causes routine base-image rebuilds to fail. DL3019 (--no-cache) stays enforced.
+  - DL3018
+  # Same rationale for Debian/Ubuntu apt-get package pinning if ever introduced;
+  # DL3009 and DL3015 remain enforced.
+  - DL3008
