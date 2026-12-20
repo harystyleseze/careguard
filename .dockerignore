@@ -16,12 +16,11 @@ data/spending.json
 data/orders.json
 data/audit.log.jsonl
 
-# Local env (compose mounts .env explicitly via env_file)
-# Keep .env in the build context so the agent's own env stays out of the image,
-# but allow .env.example as a reference.
-.env.local
-.env.development.local
-.env.production.local
+# Env files hold secrets: keep them out of the image at every depth.
+# Compose injects .env at runtime via env_file. Example templates are allowed.
+**/.env
+**/.env.*
+!**/.env*.example
 
 # OS junk
 .DS_Store

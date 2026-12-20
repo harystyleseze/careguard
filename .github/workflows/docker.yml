@@ -27,6 +27,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # Upload Trivy SARIF results to the Security tab (#684).
+      security-events: write
     outputs:
       image: ${{ steps.image.outputs.name }}
       digest: ${{ steps.build.outputs.digest }}
@@ -99,6 +101,62 @@ jobs:
             org.opencontainers.image.title=CareGuard
             org.opencontainers.image.description=AI agent for elderly care financial coordination on Stellar
             org.opencontainers.image.vendor=${{ github.repository_owner }}
+            org.opencontainers.image.licenses=MIT
+
+      # --- CVE gate (#684) -------------------------------------------------
+      # Build the runner-platform image locally and scan it with Trivy before
+      # anything is pushed, so a vulnerable image never reaches GHCR. The
+      # multi-arch build below reuses these layers from the build cache.
+      - name: Build image for CVE scan
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: careguard:scan
+          cache-from: type=registry,ref=${{ steps.image.outputs.name }}:buildcache
+
+      - name: Trivy scan (SARIF report)
+        # Report every HIGH/CRITICAL finding, fixable or not, to the Security
+        # tab. This step only reports; the gate is the next step.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: careguard:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: "0"
+          trivyignores: .trivyignore.yaml
+
+      - name: Upload Trivy SARIF to the Security tab
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-image
+
+      - name: Trivy gate (fail on fixable HIGH/CRITICAL)
+        # Fails the job, and so blocks the push, when a HIGH or CRITICAL CVE has
+        # a fix available. Unfixable CVEs are skipped (ignore-unfixed). Accepted
+        # risks go in .trivyignore.yaml with a statement and an expiry; see
+        # docs/security/container-scanning.md.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          # The previous step already installed Trivy and downloaded the DB.
+          TRIVY_SKIP_DB_UPDATE: "true"
+          TRIVY_SKIP_JAVA_DB_UPDATE: "true"
+        with:
+          image-ref: careguard:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          trivyignores: .trivyignore.yaml
+          skip-setup-trivy: true
 
       - name: Build and push
         id: build

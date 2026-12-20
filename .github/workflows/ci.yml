@@ -22,6 +22,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Dependency license compliance (#680)
+        # Enumerates licenses for every package in package-lock.json and
+        # dashboard/package-lock.json and fails on anything outside the
+        # allowlist in .github/license-policy.json (or with no license).
+        # Exceptions need a justification; see docs/security/license-compliance.md.
+        run: npm run check:licenses
+
       - name: Check generated OpenAPI spec is up to date
         run: |
           npm run gen-openapi
