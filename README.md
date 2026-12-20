@@ -54,6 +54,16 @@ For a full runtime flow diagram, module map, and integration details, see [docs/
 
 For deployment topology (Docker Compose and Render), see [docs/deployment/topology.md](docs/deployment/topology.md).
 
+Release images on GHCR are signed with cosign (keyless) and carry SLSA provenance and an SPDX SBOM. To check one before you deploy it:
+
+```sh
+cosign verify ghcr.io/harystyleseze/careguard@sha256:<digest> \
+  --certificate-identity-regexp '^https://github.com/harystyleseze/careguard/\.github/workflows/docker\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+See [docs/security/container-supply-chain.md](docs/security/container-supply-chain.md) for the provenance and SBOM checks.
+
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -111,6 +121,7 @@ For deployment topology (Docker Compose and Render), see [docs/deployment/topolo
 - [Caregiver FAQ](docs/guides/faq.md)
 - [Approvals tab guide for caregivers](docs/guides/approvals-tab.md)
 - [Quick start setup guide](QUICKSTART.md)
+- [npm scripts and their prerequisites](CONTRIBUTING.md#npm-scripts) (or run `npm run help`)
 - [Architecture overview](docs/ARCHITECTURE.md)
 - [Spending policy for caregivers](docs/guides/spending-policy-for-caregivers.md)
 - [Spending policy technical reference](docs/SPENDING-POLICY.md)
@@ -167,6 +178,12 @@ For a single-command boot of the full stack — server, dashboard, redis, promet
 # 1. Configure .env (same as above)
 cp .env.example .env
 
+# Grafana needs explicit admin credentials. Set both values in .env;
+# Compose stops with an error when either is missing or empty.
+# Generate a strong password with: openssl rand -base64 24
+#   GRAFANA_ADMIN_USER=admin
+#   GRAFANA_ADMIN_PASSWORD=<your strong password>
+
 # 2. Start everything (server + dashboard + redis + monitoring stack)
 docker compose up
 
@@ -174,9 +191,13 @@ docker compose up
 #   Dashboard:  http://localhost:3000
 #   Server:     http://localhost:3004
 #   Prometheus: http://localhost:9090
-#   Grafana:    http://localhost:3030  (admin / admin by default)
+#   Grafana:    http://localhost:3030  (log in with GRAFANA_ADMIN_USER / GRAFANA_ADMIN_PASSWORD from .env)
 #   Redis:      localhost:6379
 ```
+
+All published ports bind to `127.0.0.1` (localhost). The stack is not reachable from other hosts or from the LAN. Add a local override file with an explicit `ports:` entry only when you need remote access.
+
+Grafana has no default credentials and anonymous access stays disabled. Container logs use the `json-file` driver with rotation (`max-size: 10m`, `max-file: 3`), so each service keeps about 30 MB of logs at most.
 
 ### Seed data scripts
 
@@ -242,6 +263,10 @@ Health checks are enabled on every service. Targets:
 | `redis`     | `redis-cli ping` returns PONG                 |
 | `prometheus`| `GET /-/ready`                                |
 | `grafana`   | `GET /api/health`                             |
+
+Services are hardened: all Linux capabilities are dropped, `no-new-privileges` is set, and root filesystems are read-only with writable paths supplied by named volumes or tmpfs. `server` keeps `DAC_OVERRIDE` only to write the host-owned `./data` bind mount, and `redis` keeps `CHOWN`, `SETUID`, and `SETGID` so its entrypoint can chown the data volume and switch to the redis user. See the compose header for the exact list.
+
+Prometheus keeps 35 days of metrics by default. Set `PROMETHEUS_RETENTION_TIME` in `.env` to change the window. See [docs/observability/prometheus-retention.md](docs/observability/prometheus-retention.md) for the `remote_write` template and volume durability notes.
 
 Boot time on a warm Docker is ~30s (cold first build is much longer due to npm install). If the dashboard waits forever for `server: healthy`, check `docker compose logs server` — the most common cause is missing/invalid `OZ_FACILITATOR_API_KEY` or `AGENT_SECRET_KEY` in `.env`.
 

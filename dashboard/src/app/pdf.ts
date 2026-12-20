@@ -14,6 +14,7 @@ import type {
 import { DEFAULT_PDF_THEME, type PdfTheme } from "../lib/pdf-theme";
 import { formatVital, type RecipientProfile, type Vital } from "../lib/types";
 import { TX_HASH_DISPLAY_LENGTH, truncateTransactionHash } from "../lib/tx-hash";
+import { DEFAULT_LOCALE, formatDateTime, type Locale } from "../i18n";
 
 type AutoTableDoc = jsPDF & { lastAutoTable?: { finalY: number } };
 
@@ -52,11 +53,13 @@ function formatRecipient(recipient: RecipientProfile): string {
   return `${recipient.name}${age}`;
 }
 
-function addHeader(
+export function addHeader(
   doc: jsPDF,
   title: string,
   subtitle: string,
   theme: PdfTheme,
+  locale: Locale = DEFAULT_LOCALE,
+  generatedAt: Date = new Date(),
 ) {
   doc.setFontSize(20);
   doc.setTextColor(15, 23, 42); // slate-900
@@ -71,7 +74,7 @@ function addHeader(
   doc.setFontSize(9);
   doc.setTextColor(...theme.mutedColor);
   doc.text(subtitle, 14, 44);
-  doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 49);
+  doc.text(`Generated: ${formatDateTime(generatedAt, locale)}`, 14, 49);
 
   doc.setDrawColor(226, 232, 240); // slate-200
   doc.line(14, 52, 196, 52);
@@ -98,9 +101,11 @@ export function downloadBillAuditPDF(
     errorsOnly?: boolean;
     theme?: PdfTheme;
     recipient?: RecipientProfile;
+    locale?: Locale;
   },
 ) {
   const theme = options?.theme ?? DEFAULT_PDF_THEME;
+  const locale = options?.locale ?? DEFAULT_LOCALE;
   const errorsOnly = Boolean(options?.errorsOnly);
   const recipient = options?.recipient ?? {
     name: "Rosa Garcia",
@@ -132,7 +137,7 @@ export function downloadBillAuditPDF(
     keywords: `${recipient.name},bill,audit,stellar`,
     creator: `CareGuard ${new Date().toISOString()}`,
   });
-  addHeader(doc, "Medical Bill Audit Report", subtitle, theme);
+  addHeader(doc, "Medical Bill Audit Report", subtitle, theme, locale);
 
   // Summary boxes
   let y = 58;
@@ -229,9 +234,10 @@ export function downloadBillAuditPDF(
 
 export function downloadMedicationPDF(
   params: { priceResults: PharmacyCompareResult[]; interactionResult?: DrugInteractionResult; sideEffectEntries?: Array<{ medicationId: string; description: string; severity: string; timestamp: string }> },
-  options?: { theme?: PdfTheme; recipient?: RecipientProfile }
+  options?: { theme?: PdfTheme; recipient?: RecipientProfile; locale?: Locale }
 ) {
   const theme = options?.theme ?? DEFAULT_PDF_THEME;
+  const locale = options?.locale ?? DEFAULT_LOCALE;
   const recipient = options?.recipient ?? {
     name: "Rosa Garcia",
     age: 78,
@@ -257,6 +263,7 @@ export function downloadMedicationPDF(
     "Medication Price Comparison Report",
     `Patient: ${formatRecipient(recipient)} | ${params.priceResults.length} Medications Compared`,
     theme,
+    locale,
   );
 
   let y = 58;
@@ -386,9 +393,11 @@ export function downloadTransactionPDF(
     theme?: PdfTheme;
     recipient?: RecipientProfile;
     costSplits?: CostSplit[];
+    locale?: Locale;
   }
 ) {
   const theme = options?.theme ?? DEFAULT_PDF_THEME;
+  const locale = options?.locale ?? DEFAULT_LOCALE;
   const recipient = options?.recipient ?? {
     name: "Rosa Garcia",
     age: 78,
@@ -414,6 +423,7 @@ export function downloadTransactionPDF(
     "Transaction Report",
     `Patient: ${formatRecipient(recipient)} | ${transactions.length} Transactions`,
     theme,
+    locale,
   );
 
   let y = 58;
@@ -519,9 +529,10 @@ export function downloadTransactionPDF(
 
 export function downloadDisputeLetterPDF(
   letter: DisputeLetter,
-  options?: { theme?: PdfTheme },
+  options?: { theme?: PdfTheme; locale?: Locale },
 ) {
   const theme = options?.theme ?? DEFAULT_PDF_THEME;
+  const locale = options?.locale ?? DEFAULT_LOCALE;
   const requestId = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
   let doc: jsPDF;
   try {
@@ -543,6 +554,7 @@ export function downloadDisputeLetterPDF(
     "Medical Bill Dispute Letter",
     `Patient: ${letter.recipientName} | Facility: ${letter.facility} | Overcharge: $${letter.totalOvercharge.toFixed(2)}`,
     theme,
+    locale,
   );
 
   let y = 58;
@@ -593,6 +605,7 @@ export interface AuditExportOptions {
   theme?: PdfTheme;
   recipient?: RecipientProfile;
   caregiverName?: string;
+  locale?: Locale;
 }
 
 /**
@@ -639,7 +652,7 @@ export function downloadAuditLogPDF(
     creator: `CareGuard ${new Date().toISOString()}`,
   });
 
-  addHeader(doc, "Caregiver Accountability Report", subtitle, theme);
+  addHeader(doc, "Caregiver Accountability Report", subtitle, theme, options?.locale ?? DEFAULT_LOCALE);
 
   let y = 58;
 

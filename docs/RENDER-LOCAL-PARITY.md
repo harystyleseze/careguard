@@ -12,7 +12,7 @@ and production are intentionally different.
 | render.yaml setting | Local equivalent | Notes |
 |---|---|---|
 | `runtime: node` | your shell's `node` binary | |
-| `NODE_VERSION: "22"` | `.nvmrc` → `22`; `package.json` `engines >=22` | Run `nvm use` to activate. See [Node.js Version Policy](../CONTRIBUTING.md#nodejs-version-policy). |
+| `NODE_VERSION: "22.24.0"` | `.nvmrc` → `22.24.0`; `package.json` `engines >=22.24.0 <23` | Run `nvm use` to activate. See [Node.js Version Policy](../CONTRIBUTING.md#nodejs-version-policy). |
 | `buildCommand: npm ci && npm run build` | `npm install --legacy-peer-deps` (dev) | Render uses `npm ci` + compiles to `dist/`. Locally you run source via `tsx`. |
 | `startCommand: node dist/server.js` | `npm run dev` → `node --import tsx server.ts` | **Intentionally different.** Prod runs compiled JS; local runs TypeScript directly through `tsx`. To test the compiled output locally: `npm run build && node dist/server.js`. |
 | `healthCheckPath: /health` | `GET http://localhost:3004/health` | Same endpoint, same logic. |

@@ -9,7 +9,7 @@ This project uses Next.js 16. Before contributing, read the Next.js docs shipped
 ## Prerequisites
 
 - Node.js 22+
-- pnpm
+- npm
 - CareGuard backend running (`npm run dev` from the repo root)
 
 ## Local Setup

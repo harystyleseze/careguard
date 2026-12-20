@@ -45,7 +45,7 @@ window before the SLO is breached.
 
 | SLO | Alert | Query basis |
 |---|---|---|
-| Agent run success rate | `AgentRunFailureRateHigh` | `agent_runs_total{status!="success"}` rate vs. total |
+| Agent run success rate | `AgentRunErrorRateHigh` | `agent_runs_total{status="error"}` rate vs. total |
 | Stellar tx success rate | `StellarTxFailureRateHigh` | `stellar_tx_submitted_total{result!="success"}` rate vs. total |
 | Payment settlement success rate | `X402SettlementFailureRateHigh` | `x402_tx_extraction_failed_total` rate vs. `x402_settlements_total` |
 | LLM error rate | `AgentLlmErrorRateHigh` | `agent_llm_error_total` rate vs. `agent_runs_total` |
@@ -53,6 +53,9 @@ window before the SLO is breached.
 
 Alert rule definitions live alongside the Prometheus config in `docker/prometheus/`;
 this doc is the source of truth for the *targets* those rules should enforce.
+Every alert name in the mapping table above is checked against the `alert:` entries
+in `docker/prometheus/rules.yml` by `npm run check:alert-docs` (also run in CI), so a
+renamed or removed rule cannot silently leave this table stale.
 
 Pre-aggregated series for these SLIs (success/error ratios at 5m/1h/6h/3d windows,
 so dashboards and alerts don't recompute the raw counters on every query) are defined

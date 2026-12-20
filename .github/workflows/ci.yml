@@ -9,18 +9,28 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node-version }}
           check-latest: true
           cache: "npm"
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: npm ci
+
+      - name: Dependency license compliance (#680)
+        # Enumerates licenses for every package in package-lock.json and
+        # dashboard/package-lock.json and fails on anything outside the
+        # allowlist in .github/license-policy.json (or with no license).
+        # Exceptions need a justification; see docs/security/license-compliance.md.
+        run: npm run check:licenses
 
       - name: Check generated OpenAPI spec is up to date
         run: |

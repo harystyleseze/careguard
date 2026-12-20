@@ -1,0 +1,28 @@
+# Trivy allowlist for the GHCR image CVE gate in .github/workflows/docker.yml (#684).
+#
+# The gate already skips CVEs with no fix available (ignore-unfixed), so only
+# add an entry here for a FIXABLE HIGH/CRITICAL CVE that we cannot take yet,
+# for example because the fix is in a major version we have not migrated to,
+# or because the vulnerable code path is not reachable in CareGuard.
+#
+# Every entry needs:
+#   id:         the CVE / GHSA id
+#   statement:  why the risk is accepted (who reviewed it, why it is unreachable
+#               or why the fix cannot be taken yet, and the tracking issue)
+#   expired_at: a date at most 90 days out; the entry stops applying after it,
+#               so the gate fails again and the decision is reviewed
+# Optionally narrow it with `purls` or `paths`.
+#
+# See docs/security/container-scanning.md for the full process.
+#
+# Example:
+#   vulnerabilities:
+#     - id: CVE-2099-0001
+#       purls:
+#         - pkg:npm/example-lib@1.2.3
+#       statement: >-
+#         Only reachable through the XML import path, which CareGuard does not
+#         use. Fix requires example-lib 2.x (tracked in #1234). Reviewed by @owner.
+#       expired_at: 2099-03-31
+
+vulnerabilities: []
