@@ -12,17 +12,10 @@ RUN npm ci --legacy-peer-deps
 # Copy source
 COPY . .
 
-# OCI annotations. Declared last so changing values never invalidates the layers above.
-# docker.yml passes the build args; its metadata-action labels override these in CI.
-ARG VERSION=dev
-ARG REVISION=""
-ARG CREATED=""
-LABEL org.opencontainers.image.title="CareGuard" \
-      org.opencontainers.image.source="https://github.com/harystyleseze/careguard" \
-      org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.revision="${REVISION}" \
-      org.opencontainers.image.created="${CREATED}"
+# Default the runtime to production, matching dashboard/Dockerfile. The dev
+# override (docker-compose.override.yml) still sets NODE_ENV=development
+# explicitly for the server and dashboard services.
+ENV NODE_ENV=production
 
 EXPOSE 3004
 ENTRYPOINT ["/sbin/tini", "--"]

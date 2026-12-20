@@ -27,6 +27,7 @@ export interface DashboardHeaderProps {
   agentInfoError?: string | null;
   spendingError?: string | null;
   transactionsError?: string | null;
+  auditError?: string | null;
   recipientsError?: string | null;
   locale?: Locale;
 }
@@ -45,6 +46,7 @@ export function DashboardHeader({
   agentInfoError,
   spendingError,
   transactionsError,
+  auditError,
   recipientsError,
   locale = "en",
 }: DashboardHeaderProps) {
@@ -69,6 +71,7 @@ export function DashboardHeader({
     ...(agentInfoError ? [{ source: 'Agent', error: agentInfoError }] : []),
     ...(spendingError ? [{ source: 'Spending', error: spendingError }] : []),
     ...(transactionsError ? [{ source: 'Transactions', error: transactionsError }] : []),
+    ...(auditError ? [{ source: 'Audit Log', error: auditError }] : []),
     ...(recipientsError ? [{ source: 'Recipients', error: recipientsError }] : []),
   ];
   const anySourceDown = sourceErrors.length > 0;

@@ -108,7 +108,14 @@
     "noPending": "No hay aprobaciones pendientes.",
     "noPendingReassurance": "¡Esto es normal! El agente creará solicitudes de aprobación aquí para transacciones superiores a su umbral de aprobación.",
     "autoApproveCountdown": "Aprobar automáticamente en {seconds}s",
-    "countdownExpired": "Tiempo expirado"
+    "countdownExpired": "Tiempo expirado",
+    "approve": "Aprobar",
+    "cancel": "Cancelar",
+    "approveException": "Aprobar excepción",
+    "denyException": "Denegar excepción",
+    "agentNotConnected": "Agente no conectado.",
+    "howItWorksTitle": "Cómo Funcionan las Aprobaciones",
+    "howItWorksBody": "Cuando el agente de IA encuentra un pago que supera el umbral de aprobación, pausa la ejecución y solicita la aprobación del cuidador aquí antes de enviarlo en Stellar."
   },
   "activity": {
     "title": "Registro de Transacciones",
@@ -128,7 +135,7 @@
   },
   "wallet": {
     "title": "Billetera del Agente",
-    "description": "Esta es la billetera Stellar del agente IA. Contiene USDC para pagar farmacias, facturas médicas y consultas de API. Todos los saldos están en Stellar testnet.",
+    "description": "Esta es la billetera Stellar del agente IA. Contiene USDC para pagar farmacias, facturas médicas y consultas de API. Todos los saldos están en {network}.",
     "agentWallet": "Billetera del Agente (USDC)",
     "careRecipient": "Paciente",
     "usdcBalance": "Saldo USDC",

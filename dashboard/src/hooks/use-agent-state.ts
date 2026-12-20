@@ -96,6 +96,7 @@ export function useAgentState({ activeTab }: UseAgentStateOptions) {
   const [transactionsError, setTransactionsError] = useState<string | null>(
     null,
   );
+  const [auditError, setAuditError] = useState<string | null>(null);
 
   const activeTabRef = useRef(activeTab);
   const policyDirtyRef = useRef(policyDirty);
@@ -332,13 +333,22 @@ export function useAgentState({ activeTab }: UseAgentStateOptions) {
         if (data.pagination) setPagination(data.pagination);
 
         // Fetch audit events independently (don't block on this)
-        const auditRes = await agentFetch(`${AGENT_URL}/agent/audit?limit=100`);
-        if (auditRes.ok) {
-          const auditData = await auditRes.json();
-          const logs = Array.isArray(auditData.data)
-            ? auditData.data.map((l: unknown) => AuditLogSchema.parse(l))
-            : [];
-          setAuditEvents(logs);
+        try {
+          const auditRes = await agentFetch(`${AGENT_URL}/agent/audit?limit=100`);
+          if (auditRes.ok) {
+            const auditData = await auditRes.json();
+            const logs = Array.isArray(auditData.data)
+              ? auditData.data.map((l: unknown) => AuditLogSchema.parse(l))
+              : [];
+            setAuditEvents(logs);
+            setAuditError(null);
+          } else {
+            setAuditError(`Audit log returned ${auditRes.status}`);
+          }
+        } catch (auditErr: unknown) {
+          setAuditError(
+            auditErr instanceof Error ? auditErr.message : "Audit log unavailable",
+          );
         }
       } catch (err: unknown) {
         setTransactionsError(
@@ -725,6 +735,7 @@ export function useAgentState({ activeTab }: UseAgentStateOptions) {
     agentInfoError,
     spendingError,
     transactionsError,
+    auditError,
     // actions
     fetchSpending,
     fetchTransactionHistory,

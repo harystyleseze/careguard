@@ -56,6 +56,30 @@ rule_files:
 #       timeout: 10s
 #       api_version: v2
 
+# ---------------------------------------------------------------------------
+# Remote-write (optional, issue #707)
+# ---------------------------------------------------------------------------
+# Local storage keeps 35d by default (override with PROMETHEUS_RETENTION_TIME
+# in .env, see docker-compose.yml). For history beyond local retention or that
+# survives volume loss, uncomment this block and point url at a
+# Prometheus-compatible remote-write endpoint (Grafana Cloud, Mimir, Thanos
+# receive, VictoriaMetrics, and so on).
+#
+# Do not commit real credentials: keep the auth values in a local, uncommitted
+# file (for example a password_file mounted read-only) or inject them at
+# deploy time. Remote-write credentials are not expanded from env vars here.
+#
+# remote_write:
+#   - url: "https://prometheus.example.com/api/v1/write"
+#     remote_timeout: 30s
+#     queue_config:
+#       capacity: 5000
+#       max_samples_per_send: 1000
+#       max_shards: 10
+#     # basic_auth:
+#     #   username: "careguard"
+#     #   password_file: "/etc/prometheus/remote-write-password"
+
 scrape_configs:
   # When running via docker compose, the server is reachable as `server` on
   # the shared bridge network. For host-only Prometheus (no compose), uncomment
