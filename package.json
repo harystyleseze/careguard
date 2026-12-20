@@ -123,7 +123,7 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "@sentry/node": "^8.45.1",
+    "@sentry/node": "^11.28.0",
     "@stellar/mpp": "^0.4.0",
     "@stellar/stellar-sdk": "^14.6.1",
     "@tailwindcss/postcss": "^4.3.1",
