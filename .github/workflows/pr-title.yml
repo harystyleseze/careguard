@@ -1,0 +1,53 @@
+name: PR Title Lint
+
+# Enforces conventional-commit style PR titles (#676) so release-drafter
+# (.github/release-drafter.yml) can categorize squash-merged changes.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+# Least-privilege: the check only reads the event payload.
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint-pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate PR title against conventional-commit types
+        env:
+          # Passed via env (never interpolated into the script) so an
+          # attacker-controlled title cannot inject shell commands.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          # Keep in sync with the categories in .github/release-drafter.yml.
+          ALLOWED_TYPES: "feat fix chore docs security"
+        run: |
+          types_regex=$(echo "$ALLOWED_TYPES" | tr ' ' '|')
+          pattern="^(${types_regex})(\([a-z0-9._/-]+\))?!?: [^[:space:]].*"
+
+          if printf '%s' "$PR_TITLE" | grep -Eq "$pattern"; then
+            echo "✅ PR title follows conventional-commit style: $PR_TITLE"
+            exit 0
+          fi
+
+          echo "::error title=Invalid PR title::'$PR_TITLE' does not follow conventional-commit style."
+          echo ""
+          echo "PR titles must look like:  <type>(<optional-scope>)!: <description>"
+          echo ""
+          echo "Allowed types (match release-drafter categories): $ALLOWED_TYPES"
+          echo ""
+          echo "Examples:"
+          echo "  feat(agent): add refill reminders"
+          echo "  fix: handle Horizon timeout on payment submit"
+          echo "  chore(deps)!: drop Node 20 support"
+          echo "  docs(runbook): document wallet rotation"
+          echo "  security: pin x402 to patched release"
+          echo ""
+          echo "Edit the PR title; this check re-runs automatically."
+          exit 1
