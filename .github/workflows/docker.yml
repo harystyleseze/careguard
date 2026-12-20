@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY: ghcr.io
@@ -16,17 +15,53 @@ jobs:
   build-and-push:
     name: Build and push GHCR image
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Multi-arch builds run the arm64 leg under QEMU, so allow more time than
+    # the old single-arch build, plus the Trivy scan build and DB download.
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+      # Upload Trivy SARIF results to the Security tab (#684).
+      security-events: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Full history and tags are needed to find the highest stable tag.
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Set image name
         id: image
         run: |
           image="${REGISTRY}/${GITHUB_REPOSITORY}"
           echo "name=${image,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Check if this tag should move latest
+        id: release
+        run: |
+          current="${GITHUB_REF_NAME}"
+          # Only stable vX.Y.Z tags can be latest. Prereleases (for example
+          # v1.2.0-rc.1) and non-semver tags never move latest.
+          if [[ ! "$current" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
+            echo "${current} is not a stable release tag; latest stays unchanged."
+            exit 0
+          fi
+          highest="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+          if [ "$current" = "$highest" ]; then
+            echo "is_latest=true" >> "$GITHUB_OUTPUT"
+            echo "${current} is the highest stable tag; latest will be updated."
+          else
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
+            echo "${current} is older than ${highest}; latest stays unchanged."
+          fi
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64,amd64
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -43,15 +78,76 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ steps.image.outputs.name }}
+          # Latest tagging is gated by the release check step above: only the
+          # highest stable semver tag gets latest. Prereleases (v1.2.0-rc.1)
+          # and older release lines keep only their semver tags.
           tags: |
             type=semver,pattern=v{{version}}
             type=semver,pattern=v{{major}}.{{minor}}
             type=semver,pattern=v{{major}}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ steps.release.outputs.is_latest == 'true' }}
+          flavor: |
+            latest=false
           labels: |
             org.opencontainers.image.title=CareGuard
             org.opencontainers.image.description=AI agent for elderly care financial coordination on Stellar
             org.opencontainers.image.vendor=${{ github.repository_owner }}
+            org.opencontainers.image.licenses=MIT
+
+      # --- CVE gate (#684) -------------------------------------------------
+      # Build the runner-platform image locally and scan it with Trivy before
+      # anything is pushed, so a vulnerable image never reaches GHCR. The
+      # multi-arch build below reuses these layers from the build cache.
+      - name: Build image for CVE scan
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: careguard:scan
+          cache-from: type=registry,ref=${{ steps.image.outputs.name }}:buildcache
+
+      - name: Trivy scan (SARIF report)
+        # Report every HIGH/CRITICAL finding, fixable or not, to the Security
+        # tab. This step only reports; the gate is the next step.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: careguard:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: "0"
+          trivyignores: .trivyignore.yaml
+
+      - name: Upload Trivy SARIF to the Security tab
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-image
+
+      - name: Trivy gate (fail on fixable HIGH/CRITICAL)
+        # Fails the job, and so blocks the push, when a HIGH or CRITICAL CVE has
+        # a fix available. Unfixable CVEs are skipped (ignore-unfixed). Accepted
+        # risks go in .trivyignore.yaml with a statement and an expiry; see
+        # docs/security/container-scanning.md.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          # The previous step already installed Trivy and downloaded the DB.
+          TRIVY_SKIP_DB_UPDATE: "true"
+          TRIVY_SKIP_JAVA_DB_UPDATE: "true"
+        with:
+          image-ref: careguard:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          trivyignores: .trivyignore.yaml
+          skip-setup-trivy: true
 
       - name: Build and push
         id: build
@@ -59,9 +155,12 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # The registry cache is an OCI index with entries per platform, so
+          # each architecture keeps its own cached layers.
           cache-from: type=registry,ref=${{ steps.image.outputs.name }}:buildcache
           cache-to: type=registry,ref=${{ steps.image.outputs.name }}:buildcache,mode=max
 
@@ -77,5 +176,6 @@ jobs:
             echo ""
             echo "- Image: \`$IMAGE_REF\`"
             echo "- Digest: \`${{ steps.build.outputs.digest }}\`"
-            echo "- Size: ${mb} MiB (${bytes} bytes)"
+            echo "- Platforms: linux/amd64, linux/arm64"
+            echo "- Size: ${mb} MiB (${bytes} bytes) for the runner platform (linux/amd64)"
           } >> "$GITHUB_STEP_SUMMARY"

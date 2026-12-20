@@ -32,6 +32,8 @@ const DOCUMENTATION_ONLY_VARS = new Set([
   // Read by docker-compose.yml (Grafana service), not by application code.
   'GRAFANA_ADMIN_USER',
   'GRAFANA_ADMIN_PASSWORD',
+  // Read by docker-compose.yml (Prometheus retention), not by application code.
+  'PROMETHEUS_RETENTION_TIME',
 ]);
 
 // #1336 — Group vars by feature area and provide generation hints so
