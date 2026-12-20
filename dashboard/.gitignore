@@ -44,3 +44,7 @@ yarn-error.log*
 *.tsbuildinfo
 .tsbuild/
 next-env.d.ts
+
+# Lighthouse CI output (#682)
+/.lighthouseci
+/lhci-reports
