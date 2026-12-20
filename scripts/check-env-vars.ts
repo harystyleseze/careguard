@@ -29,6 +29,9 @@ const DOCUMENTATION_ONLY_VARS = new Set([
   'PHARMACY_3_SECRET_KEY',
   'PHARMACY_3_PUBLIC_KEY',
   'BILL_PROVIDER_SECRET_KEY',
+  // Read by docker-compose.yml (Grafana service), not by application code.
+  'GRAFANA_ADMIN_USER',
+  'GRAFANA_ADMIN_PASSWORD',
   // Read by docker-compose.yml (Prometheus retention), not by application code.
   'PROMETHEUS_RETENTION_TIME',
 ]);
