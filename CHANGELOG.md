@@ -7,6 +7,7 @@ This file is auto-updated by the release workflow on each `v*` tag push.
 ## [Unreleased]
 
 ### Added
+- **ci/docker:** #685 #686 #687 #688 Release images are now signed with cosign (keyless OIDC) and carry a signed SLSA v1 build provenance attestation and an SPDX 2.3 image SBOM attestation, all bound to the pushed digest. Signing runs in a separate `sign-and-attest` job, the only one with `id-token: write`. Every action in `docker.yml` is pinned to a commit SHA. Verification steps are in `docs/security/container-supply-chain.md`.
 - **dashboard/agent:** #1237 Basic vitals tracking (weight, blood pressure, glucose). New `vitals` table and `/agent/vitals` routes (`services/vitals/`), `GET /agent/adherence/timeline`, a Medications-tab entry form with a trend chart showing adherence markers, and logged vitals included in the medication PDF export.
 - **dashboard/agent:** #1238 Spending-policy changes now show an old-vs-new preview with the impact on recent payments before saving. `check_spending_policy` logic is shared through `evaluateSpendingPolicy`/`simulatePolicyImpact` in `agent/tools.ts`, exposed as `POST /agent/policy/preview`.
 
