@@ -35,6 +35,7 @@
     "check:runbook-index": "node scripts/check-runbook-index.mjs",
     "check:vitest-lock": "node scripts/check-vitest-version-lock.mjs",
     "check:orphaned-tests": "node --import tsx scripts/check-orphaned-tests.ts",
+    "check:bundle-size": "bash scripts/build-and-check-size.sh",
     "simulate:spending-reset": "node --import tsx scripts/simulate-spending-reset.ts",
     "drill:wallet-low": "node --import tsx scripts/drill-wallet-low.ts",
     "drill:rotate-secrets": "node --import tsx scripts/drill-rotate-secrets.ts",

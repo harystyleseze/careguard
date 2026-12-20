@@ -53,3 +53,10 @@ jobs:
 
       - name: Check for orphaned test files (#994)
         run: npm run check:orphaned-tests
+
+      - name: Build dashboard and check bundle size (#681)
+        run: npm run build 2>&1 | tee .next/build-log.txt
+        working-directory: dashboard
+
+      - name: Verify dashboard bundle size budget (#681)
+        run: node scripts/check-bundle-size.mjs
