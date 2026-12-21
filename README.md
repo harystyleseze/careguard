@@ -1,6 +1,7 @@
 # CareGuard
 
 [![CI](https://github.com/harystyleseze/careguard/actions/workflows/ci.yml/badge.svg)](https://github.com/harystyleseze/careguard/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/harystyleseze/careguard/badge)](https://scorecard.dev/viewer/?uri=github.com/harystyleseze/careguard)
 
 **An autonomous AI agent that manages elderly healthcare spending on Stellar.**
 
@@ -63,6 +64,17 @@ cosign verify ghcr.io/harystyleseze/careguard@sha256:<digest> \
 ```
 
 See [docs/security/container-supply-chain.md](docs/security/container-supply-chain.md) for the provenance and SBOM checks.
+
+Release artifacts attached to GitHub Releases (`careguard-v*.tar.gz`, `careguard-v*-sbom.spdx.json`, and `SHA256SUMS.txt`) are also signed keyless with Cosign OIDC (`.sigstore.json` bundles):
+
+```sh
+cosign verify-blob careguard-vX.Y.Z.tar.gz \
+  --bundle careguard-vX.Y.Z.tar.gz.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/harystyleseze/careguard/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Supply-chain posture is continuously measured by the [OpenSSF Scorecard workflow](.github/workflows/scorecard.yml), with SARIF results uploaded to GitHub **Security → Code scanning**.
 
 
 ```

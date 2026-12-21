@@ -221,7 +221,8 @@ Dependencies are kept up to date automatically via [Dependabot](.github/dependab
 | npm (root) | `/` | Weekly (Monday) | patch + minor |
 | npm (dashboard) | `/dashboard` | Weekly (Monday) | patch + minor |
 | GitHub Actions | `/.github/workflows` | Weekly (Monday) | patch + minor |
-| Docker | `/` | Weekly (Monday) | patch + minor |
+| Docker (root) | `/` | Weekly (Monday) | patch + minor |
+| Docker (dashboard) | `/dashboard` | Weekly (Monday) | patch + minor |
 
 Dependabot's `github-actions` ecosystem continues to update actions pinned to full commit SHAs by proposing commit-SHA/digest update pull requests. See [Keeping your actions up to date with Dependabot](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/auto-update-actions).
 
