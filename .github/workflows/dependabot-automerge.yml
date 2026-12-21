@@ -19,14 +19,21 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Wait for CI checks
+      - name: Wait for CI check (Node 22)
         uses: lewagon/wait-on-check-action@369769072fe522a3a8a85c03c96af1e5242a1994 # v1.9.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          check-name: "ci"
+          check-name: "ci (22)"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           wait-interval: 30
-        continue-on-error: true
+
+      - name: Wait for CI check (Node 24)
+        uses: lewagon/wait-on-check-action@369769072fe522a3a8a85c03c96af1e5242a1994 # v1.9.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          check-name: "ci (24)"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          wait-interval: 30
 
       - name: Auto-merge patch and minor updates
         if: |
