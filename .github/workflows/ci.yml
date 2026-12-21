@@ -52,6 +52,15 @@ jobs:
       - name: Typecheck dashboard
         run: cd dashboard && npx tsc --noEmit
 
+      - name: Check formatting (#725)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          CHANGED=$(git diff --name-only --diff-filter=ACMRTUXB "origin/${{ github.base_ref }}...HEAD")
+          if [ -n "$CHANGED" ]; then
+            printf '%s\n' "$CHANGED" | xargs -d '\n' npx prettier --check --ignore-unknown
+          fi
+
       - name: Check runbook index
         run: npm run check:runbook-index
 

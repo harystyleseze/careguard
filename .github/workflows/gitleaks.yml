@@ -2,14 +2,26 @@ name: Gitleaks Secret Scanning
 
 on:
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
   schedule:
-    - cron: '0 0 * * 0' # weekly on Sunday at midnight
+    - cron: "0 0 * * 0" # weekly on Sunday at midnight
+  workflow_dispatch:
+
+# Default to zero permissions; grant only least-privilege scopes per job.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   scan:
     name: Gitleaks Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
