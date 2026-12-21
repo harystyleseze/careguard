@@ -14,7 +14,7 @@ Examples: `v1.0.0`, `v1.2.3`, `v2.0.0`
 
 - Tags are pushed to the repository as `v*` (e.g., `git tag v1.2.3`)
 - The tag triggers the [release workflow](../../.github/workflows/release.yml)
-- The workflow automatically updates `CHANGELOG.md` using [release-drafter](https://github.com/release-drafter/release-drafter)
+- The workflow publishes the GitHub Release with a CycloneDX SBOM, source archive, and `SHA256SUMS.txt` checksums, and opens a PR to update `CHANGELOG.md` using [release-drafter](https://github.com/release-drafter/release-drafter)
 - Dashboard and documentation versions always match the server version (single monorepo version)
 
 ## Monorepo Versioning Strategy
@@ -134,11 +134,10 @@ There is **one source of truth** for the version:
 1. Developer bumps version in `package.json` (MAJOR.MINOR.PATCH)
 2. Developer creates git tag: `git tag v<MAJOR>.<MINOR>.<PATCH>`
 3. Developer pushes tag: `git push origin v<MAJOR>.<MINOR>.<PATCH>`
-4. GitHub Actions runs [release.yml](.github/workflows/release.yml):
-   - Calls release-drafter to create GitHub Release
-   - release-drafter reads commit messages since last tag (categorizes by type)
-   - Calls changelog-updater to prepend release notes to CHANGELOG.md
-   - Auto-commits updated CHANGELOG.md back to main
+4. GitHub Actions runs [release.yml](.github/workflows/release.yml) (serialized by `concurrency` so concurrent `v*` tag pushes never race):
+   - `build-release-artifacts` (read-only `contents: read`) builds a reproducible `careguard-<tag>.tar.gz`, generates a deterministic CycloneDX SBOM (`careguard-<tag>-sbom.cdx.json`), and writes `SHA256SUMS.txt`
+   - `draft-release` (`contents: write`, `pull-requests: read`) calls release-drafter to publish the GitHub Release and uploads the archive, CycloneDX SBOM, and `SHA256SUMS.txt`
+   - `update-changelog` (`contents: write`, `pull-requests: write`) prepends release notes to `CHANGELOG.md` on a `chore/changelog-<tag>` branch and opens a Pull Request against `main`
 
 **Note:** The dashboard (`dashboard/package.json`) and root (`package.json`) should always have matching versions. If they drift, merges can be messy.
 
@@ -167,12 +166,14 @@ release-drafter/release-drafter:
   - Generates release notes
   - Creates GitHub Release for v1.2.0
             ↓
-changelog-updater-action:
-  - Fetches release body from GitHub Release
-  - Prepends to CHANGELOG.md
-  - Commits back to main
+gh release upload:
+  - Attaches careguard-<tag>.tar.gz, careguard-<tag>-sbom.cdx.json, SHA256SUMS.txt
             ↓
-✓ Release complete, CHANGELOG.md updated, GitHub Releases page live
+changelog-updater-action + gh pr create:
+  - Prepends release notes to CHANGELOG.md
+  - Opens PR from chore/changelog-<tag> -> main
+            ↓
+✓ Release live with SBOM & checksums, CHANGELOG PR open for review
 ```
 
 ## Commit Message Format for Release Categorization
@@ -253,6 +254,34 @@ If a release introduces a critical bug, see [Rollback Procedure](rollback.md) fo
 | Internal refactor (no API change) | PATCH or MINOR | v1.2.3 → v1.2.4 or v1.3.0 |
 
 ---
+
+## Verifying Release Artifacts and SBOM
+
+Every tagged GitHub Release (`v*`) attaches:
+
+- `careguard-<tag>.tar.gz` — reproducible source tarball created via `git archive` + `gzip -n`
+- `careguard-<tag>-sbom.cdx.json` — CycloneDX JSON SBOM for that release (normalized with the tag commit timestamp and deterministic `serialNumber`)
+- `SHA256SUMS.txt` — SHA-256 digest manifest for the release artifacts
+
+To verify integrity locally after downloading the release assets:
+
+```bash
+# Linux
+sha256sum -c SHA256SUMS.txt
+
+# macOS
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+Both `careguard-<tag>.tar.gz` and `careguard-<tag>-sbom.cdx.json` must print `OK`. You can then inspect or audit `careguard-<tag>-sbom.cdx.json` with any CycloneDX-compatible tool (for example, `syft`, `grype`, or `cyclonedx-cli validate`).
+
+## Branch Protection and Release Concurrency
+
+`release.yml` follows least-privilege permissions (`contents: read` at the workflow level) and is designed to work with strict branch protection on `main`:
+
+- **No direct pushes to `main`:** `update-changelog` commits `CHANGELOG.md` to `chore/changelog-<tag>` and opens a Pull Request targeting `main` instead of pushing directly to `main`. Protected-branch rules (required PRs, CODEOWNERS review, and required `CI` status checks) remain enforced.
+- **Repository setting required:** Under **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests** so `GITHUB_TOKEN` can open the `chore/changelog-<tag>` PR.
+- **Concurrent releases:** Workflow-level `concurrency` (`group: ${{ github.workflow }}-${{ github.ref_type }}`, `cancel-in-progress: false`) serializes back-to-back `v*` tag pushes so releases cannot race on release asset uploads or `CHANGELOG.md` updates.
 
 ## See Also
 

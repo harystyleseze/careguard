@@ -66,6 +66,7 @@ Per the [README health-check table](../../README.md):
 
 | Consumer | Probe used | Notes |
 |---|---|---|
+| Docker image (`Dockerfile` `HEALTHCHECK`) | `GET /health` (`Dockerfile`, checks `statusCode === 200`) | Baked into the runtime image (`interval=10s`, `timeout=5s`, `start-period=20s`, `retries=6`) so standalone `docker run` and orchestrators inspect container health |
 | Docker Compose (`server` service healthcheck) | `GET /` (`docker-compose.yml`, checks `statusCode === 200`) | Checks the root info endpoint responds — not `/health` or `/ready` specifically |
 | Render health check | `GET /health` (`render.yaml`: `healthCheckPath: /health`) | Liveness only — Render restarts the instance on repeated failures, but this does **not** check Horizon/env/facilitator, so a "healthy" Render instance can still be dependency-degraded |
 | Manual/operator checks | `GET /ready` | The right endpoint to check *before* routing traffic to a newly deployed instance — neither `GET /` nor `GET /health` checks dependencies |
