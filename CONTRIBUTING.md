@@ -119,7 +119,7 @@ Run `npm run help` for this list in the terminal. When you add a script, describ
 | `services` | Run the four APIs together. Needs: the variables of each. |
 | `start` | Unified server with all services. Needs: LLM_API_KEY, AGENT_SECRET_KEY, CAREGIVER_TOKEN, MPP_SECRET_KEY, PHARMACY_1_PUBLIC_KEY, BILL_PROVIDER_PUBLIC_KEY. |
 | `dev` | Same as start. |
-| `lint` | Type-check with tsc -b (same as typecheck). |
+| `lint` | Run ESLint across root TypeScript files (outside dashboard/). |
 | `typecheck` | Type-check with tsc -b. |
 | `build` | Compile the server to dist/. |
 | `help` | List every script. |
@@ -294,7 +294,7 @@ ADR index.
 ## Code Style
 
 - TypeScript strict mode — no `any` without justification (run `npm run typecheck` before pushing)
-- Dashboard additionally runs ESLint (`cd dashboard && npm run lint`)
+- Root (`npm run lint`) and dashboard (`cd dashboard && npm run lint`) both run ESLint
 - Keep services self-contained; shared code goes in `shared/`
 
 ## API Changes

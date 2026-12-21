@@ -52,6 +52,9 @@ jobs:
       - name: Typecheck dashboard
         run: cd dashboard && npx tsc --noEmit
 
+      - name: Lint root
+        run: npm run lint
+
       - name: Check runbook index
         run: npm run check:runbook-index
 
