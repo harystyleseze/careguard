@@ -12,6 +12,7 @@ This file is auto-updated by the release workflow on each `v*` tag push.
 - **dashboard/agent:** #1238 Spending-policy changes now show an old-vs-new preview with the impact on recent payments before saving. `check_spending_policy` logic is shared through `evaluateSpendingPolicy`/`simulatePolicyImpact` in `agent/tools.ts`, exposed as `POST /agent/policy/preview`.
 
 ### Fixed
+- **dashboard/pdf:** #849 `dashboard/src/app/pdf.ts` now formats all currency, numeric counts, and dates using `formatCurrency`, `formatNumber`, `formatDate`, and `formatDateTime` from `dashboard/src/i18n.ts` across all exported PDFs, with `locale` passed through from `BillsTab`, `MedicationsTab`, and `ActivityTab`.
 - **bill-audit:** #1046 unified mode now loads the standalone duplicate allowlist and per-CPT thresholds, including SIGHUP reloads; stale-rate status is included in the audit response and recommendation.
 - **agent:** #1047 removed the duplicate `fs` import from `agent/server.ts`.
 - **drug-interaction-api:** #1044 title-cases every word and hyphen-delimited part of medication names.
@@ -24,6 +25,7 @@ This file is auto-updated by the release workflow on each `v*` tag push.
 - **dashboard:** #1246 Agent log error entries now visually stand out. Added red styling, warning icon, and "Error:" label prefix to entries with errorDetail, making failures immediately scannable in the collapsed log view.
 
 ### Changed
+- **infra/docker:** #704 #706 Pinned `redis`, `prom/prometheus`, and `grafana/grafana` in `docker-compose.yml` (and matching overrides in `docker-compose.override.yml`) to immutable SHA-256 digests, added `docker-compose` tracking to `.github/dependabot.yml`, and configured explicit Redis AOF persistence flags (`--appendfsync everysec`, `--no-appendfsync-on-rewrite no`, `--auto-aof-rewrite-percentage 100`, `--auto-aof-rewrite-min-size 32mb`) with documented durability/latency tradeoffs.
 - **deps:** bump `dashboard/sonner` from `^2.0.3` to `^2.0.7` to align with root `sonner ^2.0.7` — eliminates duplicate toast render paths between server and dashboard. Verified `Toaster` props (`richColors`, `closeButton`, `position="top-right"` in `dashboard/src/components/ui/toaster.tsx:3`) and `toast.error()` usage in `dashboard/src/hooks/use-agent-state.ts:4,378` are unchanged between 2.0.3→2.0.7 (2.0.4 lift-interaction removal, 2.0.5 CSS fix, 2.0.6 pnpm/right-click fix, 2.0.7 `testId`/multi-toaster support — no breaking prop changes).
 - **deps:** upgrade `@sentry/node` from `^8.45.1` to `^10.62.0` to align with `dashboard/@sentry/nextjs ^10.62.0` on the v10 line (OTEL v2). Migrated `shared/sentry.ts:58` `Sentry.init()` from deprecated `Sentry.Handlers.requestHandler/errorHandler` (removed in v8) to function-based `requestDataIntegration`/`httpIntegration`/`expressIntegration` with `Sentry.setupExpressErrorHandler(app)` fallback via `attachSentry` (`shared/sentry.ts:128`). Error capture and breadcrumbs verified via `beforeSend` redaction path; SDK versions now aligned: root `@sentry/node ^10.62.0` ↔ dashboard `@sentry/nextjs ^10.62.0` (which bundles `@sentry/node 10.62.0`).
 

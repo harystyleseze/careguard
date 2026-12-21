@@ -142,10 +142,34 @@ services:
         condition: service_healthy
 
   redis:
-    image: redis:7-alpine
-    # maxmemory stays below the container limit (256 MB) so Redis evicts
-    # expired-window keys before the container hits the cgroup OOM boundary.
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "volatile-lru"]
+    # Multi-arch manifest index digest for redis:7.4-alpine (matches redis:7-alpine).
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    # AOF persistence & memory tuning (#706):
+    # - CareGuard uses Redis for shared webhook replay keys
+    #   (shared/redis.ts -> webhook:seen:<id>, 10m TTL) and optional
+    #   multi-instance rate limiting; the agent pause flag and MPP store stay
+    #   in-process / on disk.
+    # - appendfsync=everysec caps potential crash data loss at ~1s without
+    #   paying per-write fsync latency (always) or risking unbounded OS
+    #   page-cache loss (no) on webhook/rate-limit hot paths.
+    # - no-appendfsync-on-rewrite=no preserves the <=1s durability guarantee
+    #   during AOF rewrites; within a 192 MB maxmemory cap, rewrites finish fast.
+    # - auto-aof-rewrite-percentage=100 & auto-aof-rewrite-min-size=32mb compact
+    #   the AOF before volume growth threatens the 256 MB container footprint
+    #   without thrashing on tiny datasets.
+    # - maxmemory stays below the container limit (256 MB) so Redis evicts
+    #   expired-window keys before the container hits the cgroup OOM boundary.
+    command:
+      [
+        "redis-server",
+        "--appendonly", "yes",
+        "--appendfsync", "everysec",
+        "--no-appendfsync-on-rewrite", "no",
+        "--auto-aof-rewrite-percentage", "100",
+        "--auto-aof-rewrite-min-size", "32mb",
+        "--maxmemory", "192mb",
+        "--maxmemory-policy", "volatile-lru",
+      ]
     ports:
       # Localhost only by design; see the header notes.
       - "127.0.0.1:6379:6379"
@@ -175,7 +199,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    # The redis:7-alpine entrypoint chowns /data and drops to the redis user.
+    # The pinned redis:7.4-alpine entrypoint chowns /data and drops to the redis user.
     cap_add:
       - CHOWN
       - SETGID
@@ -186,7 +210,7 @@ services:
 
   prometheus:
     profiles: [monitoring]
-    image: prom/prometheus:v2.55.0
+    image: prom/prometheus:v2.55.0@sha256:378f4e03703557d1c6419e6caccf922f96e6d88a530f7431d66a4c4f4b1000fe
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       # Default 35d covers the 30-day SLO windows; override in .env for prod.
@@ -231,7 +255,7 @@ services:
 
   grafana:
     profiles: [monitoring]
-    image: grafana/grafana:11.3.0
+    image: grafana/grafana:11.3.0@sha256:a0f881232a6fb71a0554a47d0fe2203b6888fe77f4cefb7ea62bed7eb54e13c3
     environment:
       # No default admin credentials: Compose fails fast when either value is
       # unset or empty. Set both in .env (see .env.example).

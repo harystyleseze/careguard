@@ -39,4 +39,28 @@ describe("deployment configuration parity", () => {
     expect(render).not.toMatch(/- key: PHARMACY_PAYMENT_URL\b/);
     expect(agentTools).toContain("PHARMACY_PAYMENT_API_URL");
   });
+
+  it("pins compose images by immutable sha256 digest and configures Dependabot docker-compose (#704)", async () => {
+    const [compose, override, dependabot] = await Promise.all([
+      read("docker-compose.yml"),
+      read("docker-compose.override.yml"),
+      read(".github/dependabot.yml"),
+    ]);
+
+    expect(compose).toMatch(/image:\s*redis:[^@\s]+@sha256:[a-f0-9]{64}/);
+    expect(compose).toMatch(/image:\s*prom\/prometheus:[^@\s]+@sha256:[a-f0-9]{64}/);
+    expect(compose).toMatch(/image:\s*grafana\/grafana:[^@\s]+@sha256:[a-f0-9]{64}/);
+    expect(override).toMatch(/image:\s*redis:[^@\s]+@sha256:[a-f0-9]{64}/);
+    expect(dependabot).toContain('package-ecosystem: "docker-compose"');
+  });
+
+  it("configures explicit Redis appendfsync and AOF rewrite tuning (#706)", async () => {
+    const compose = await read("docker-compose.yml");
+
+    expect(compose).toContain('"--appendonly", "yes"');
+    expect(compose).toContain('"--appendfsync", "everysec"');
+    expect(compose).toContain('"--no-appendfsync-on-rewrite"');
+    expect(compose).toContain('"--auto-aof-rewrite-percentage"');
+    expect(compose).toContain('"--auto-aof-rewrite-min-size"');
+  });
 });

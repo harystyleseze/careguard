@@ -53,3 +53,10 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+
+  # Docker Compose services
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"

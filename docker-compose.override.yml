@@ -13,14 +13,14 @@
 
 services:
   server:
-    image: node:22-alpine
+    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
     build: !reset null
     working_dir: /app
     command: sh -c "npm ci --legacy-peer-deps && npm run dev"
     environment:
       NODE_ENV: development
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: careguard-redis
     ports:
       # Match the base file's localhost binding so Compose merges the mapping
@@ -37,7 +37,7 @@ services:
   prometheus:
     # Keep the same pin as docker-compose.yml so the override does not drift
     # onto an untested upstream release.
-    image: prom/prometheus:v2.55.0
+    image: prom/prometheus:v2.55.0@sha256:378f4e03703557d1c6419e6caccf922f96e6d88a530f7431d66a4c4f4b1000fe
     container_name: careguard-prometheus
     ports:
       - "127.0.0.1:9090:9090"
@@ -47,7 +47,7 @@ services:
     # See docker/prometheus/prometheus.yml for scrape_config bearer_token usage.
 
   dashboard:
-    image: node:22-alpine
+    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
     build: !reset null
     working_dir: /app/dashboard
     command: sh -c "npm ci --legacy-peer-deps && npm run dev -- -H 0.0.0.0 -p 3000"
