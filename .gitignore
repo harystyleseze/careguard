@@ -63,3 +63,6 @@ Thumbs.db
 *.heapprofile
 *.cpuprofile
 *.heapsnapshot
+
+# Vitest coverage output (uploaded as a CI artifact, #673)
+coverage/

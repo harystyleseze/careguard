@@ -27,6 +27,19 @@ Required environment variables include:
 
 See `.env.example` and `README.md` for full setup context.
 
+### Container image verification
+
+If you deploy the GHCR image (`ghcr.io/harystyleseze/careguard`), deploy by digest and check its signature first:
+
+```sh
+cosign verify ghcr.io/harystyleseze/careguard@sha256:<digest> \
+  --certificate-identity-regexp '^https://github.com/harystyleseze/careguard/\.github/workflows/docker\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/harystyleseze/careguard@sha256:<digest> --repo harystyleseze/careguard
+```
+
+See `docs/security/container-supply-chain.md` for the provenance and SBOM details.
+
 ## Render Deploy Hook
 
 `.github/workflows/deploy-render.yml` deploys the backend after the `CI` workflow succeeds on `main`.

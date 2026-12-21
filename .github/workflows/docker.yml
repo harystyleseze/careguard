@@ -5,9 +5,21 @@ on:
     tags:
       - "v*"
 
+# Serialize tag release builds so concurrent v* tag pushes never race on the
+# shared :buildcache ref or mutable :latest / semver-minor / semver-major tags.
+# Keyed on workflow + ref_type ("tag") rather than github.ref so distinct tags
+# pushed back-to-back share the same lock. cancel-in-progress is false so an
+# active release push is never aborted mid-publish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_type }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
-  packages: write
+
+# Third-party actions are pinned to full commit SHAs with a version comment.
+# Dependabot (github-actions ecosystem, see .github/dependabot.yml) bumps the
+# SHA and the comment together.
 
 env:
   REGISTRY: ghcr.io
@@ -19,10 +31,18 @@ jobs:
     # Multi-arch builds run the arm64 leg under QEMU, so allow more time than
     # the old single-arch build.
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      # Upload Trivy SARIF results to the Security tab (#684).
+      security-events: write
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+      digest: ${{ steps.build.outputs.digest }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           # Full history and tags are needed to find the highest stable tag.
           fetch-depth: 0
@@ -55,15 +75,15 @@ jobs:
           fi
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
         with:
           platforms: arm64,amd64
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Login to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -71,7 +91,7 @@ jobs:
 
       - name: Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ steps.image.outputs.name }}
           # Latest tagging is gated by the release check step above: only the
@@ -88,10 +108,66 @@ jobs:
             org.opencontainers.image.title=CareGuard
             org.opencontainers.image.description=AI agent for elderly care financial coordination on Stellar
             org.opencontainers.image.vendor=${{ github.repository_owner }}
+            org.opencontainers.image.licenses=MIT
+
+      # --- CVE gate (#684) -------------------------------------------------
+      # Build the runner-platform image locally and scan it with Trivy before
+      # anything is pushed, so a vulnerable image never reaches GHCR. The
+      # multi-arch build below reuses these layers from the build cache.
+      - name: Build image for CVE scan
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: careguard:scan
+          cache-from: type=registry,ref=${{ steps.image.outputs.name }}:buildcache
+
+      - name: Trivy scan (SARIF report)
+        # Report every HIGH/CRITICAL finding, fixable or not, to the Security
+        # tab. This step only reports; the gate is the next step.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: careguard:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: "0"
+          trivyignores: .trivyignore.yaml
+
+      - name: Upload Trivy SARIF to the Security tab
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-image
+
+      - name: Trivy gate (fail on fixable HIGH/CRITICAL)
+        # Fails the job, and so blocks the push, when a HIGH or CRITICAL CVE has
+        # a fix available. Unfixable CVEs are skipped (ignore-unfixed). Accepted
+        # risks go in .trivyignore.yaml with a statement and an expiry; see
+        # docs/security/container-scanning.md.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          # The previous step already installed Trivy and downloaded the DB.
+          TRIVY_SKIP_DB_UPDATE: "true"
+          TRIVY_SKIP_JAVA_DB_UPDATE: "true"
+        with:
+          image-ref: careguard:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          trivyignores: .trivyignore.yaml
+          skip-setup-trivy: true
 
       - name: Build and push
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: ./Dockerfile
@@ -118,4 +194,86 @@ jobs:
             echo "- Digest: \`${{ steps.build.outputs.digest }}\`"
             echo "- Platforms: linux/amd64, linux/arm64"
             echo "- Size: ${mb} MiB (${bytes} bytes) for the runner platform (linux/amd64)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sign-and-attest:
+    name: Sign image and attach provenance + SBOM
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # id-token: write is scoped to this job only. It lets cosign and the attest
+    # actions get a short-lived Sigstore certificate (keyless OIDC signing).
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+
+    env:
+      IMAGE: ${{ needs.build-and-push.outputs.image }}
+      DIGEST: ${{ needs.build-and-push.outputs.digest }}
+
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Keyless signature of the pushed digest (never a tag). The signature is
+      # stored in GHCR next to the image.
+      - name: Sign image with cosign
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      # SLSA build provenance (https://slsa.dev/provenance/v1), signed with
+      # Sigstore, stored in the GitHub attestations API and pushed to GHCR.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
+          # Storage records need the org artifact-metadata API, which a
+          # user-owned repository does not have.
+          create-storage-record: false
+
+      # SBOM of the built image (not the npm tree), in SPDX 2.3 JSON. Syft
+      # scans the linux/amd64 variant of the multi-arch index.
+      - name: Generate image SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ env.DIGEST }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          artifact-name: careguard-image-sbom.spdx.json
+          upload-release-assets: false
+
+      - name: Attest SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+      - name: Report verification commands
+        run: |
+          {
+            echo "### Supply chain"
+            echo ""
+            echo "- Signed (cosign keyless): \`${IMAGE}@${DIGEST}\`"
+            echo "- Provenance: SLSA v1, SBOM: SPDX 2.3 JSON"
+            echo ""
+            echo '```sh'
+            echo "gh attestation verify oci://${IMAGE}@${DIGEST} --repo ${GITHUB_REPOSITORY}"
+            echo "cosign verify ${IMAGE}@${DIGEST} \\"
+            echo "  --certificate-identity-regexp '^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/docker\.yml@refs/tags/v' \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo '```'
+            echo ""
+            echo "See docs/security/container-supply-chain.md for details."
           } >> "$GITHUB_STEP_SUMMARY"

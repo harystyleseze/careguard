@@ -9,18 +9,28 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version: ${{ matrix.node-version }}
           check-latest: true
           cache: "npm"
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Dependency license compliance (#680)
+        # Enumerates licenses for every package in package-lock.json and
+        # dashboard/package-lock.json and fails on anything outside the
+        # allowlist in .github/license-policy.json (or with no license).
+        # Exceptions need a justification; see docs/security/license-compliance.md.
+        run: npm run check:licenses
 
       - name: Check generated OpenAPI spec is up to date
         run: |
@@ -45,8 +55,22 @@ jobs:
       - name: Check runbook index
         run: npm run check:runbook-index
 
-      - name: Run tests
-        run: npm run test:all
+      - name: Run tests with coverage gate (#672)
+        # Runs the root + dashboard workspace under coverage; thresholds in
+        # vitest.config.ts fail the step on regression. The text-summary
+        # reporter prints the coverage totals in this log.
+        run: npm run test:coverage
+
+      - name: Upload coverage report (#673)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            coverage/lcov.info
+            coverage/coverage-summary.json
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Verify vitest/@vitest/coverage-v8 are version-locked (#1395)
         run: npm run check:vitest-lock

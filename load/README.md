@@ -97,8 +97,28 @@ thresholds currently set by the scripts are:
 
 | Script | Thresholds |
 | --- | --- |
-| `npm run load` | `errors_500` count = 0; `success_rate` = 100%; `agent_run_duration_ms` p95 < 30s |
+| `npm run load` | `errors_500` count = 0; `success_rate` = 100%; `http_req_failed` rate ≤ `K6_MAX_HTTP_FAILED_RATE` (default 0); `agent_run_duration_ms` p95 < `K6_AGENT_RUN_P95_MS` and p99 < `K6_AGENT_RUN_P99_MS` (both default 30s) |
 | `npm run load:agent-run-rotation` | `errors_500`, `rotation_boundary_errors`, `misrouted_payments`, `duplicate_payments`, `mixed_key_settlement` all count = 0; `success_rate` = 100%; `agent_run_duration_ms` p95 < 30s |
 | `npm run load:bill-audit` | `errors_5xx` count = 0; `success_rate` > 99%; `bill_audit_duration_ms` p95 < 2s |
 
 The summary's `thresholds` section shows each condition as met or breached.
+
+## CI performance gate
+
+`.github/workflows/k6.yml` runs `load/agent-run.js` nightly and on manual
+dispatch (#683). It starts the unified server with `NODE_ENV=test` (rate
+limiters off), `MOCK_NETWORK=1` and the offline mock LLM
+(`services/mock-llm/server.ts`), then runs a pinned k6 version with tighter
+budgets than the local defaults:
+
+| Variable | CI value | Local default |
+| --- | --- | --- |
+| `K6_AGENT_RUN_P95_MS` | 5000 | 30000 |
+| `K6_AGENT_RUN_P99_MS` | 10000 | 30000 |
+| `K6_MAX_HTTP_FAILED_RATE` | 0 | 0 |
+
+A crossed threshold makes k6 exit non-zero and fails the run. Manual runs can
+override the p95/p99 budgets through the workflow inputs. Set
+`K6_SUMMARY_JSON=<file>` to write the full k6 summary as JSON; CI uploads it
+with the server logs as a run artifact. To bump k6, change `K6_VERSION` in the
+workflow.
