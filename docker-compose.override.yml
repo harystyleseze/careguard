@@ -13,7 +13,7 @@
 
 services:
   server:
-    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    image: node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
     build: !reset null
     working_dir: /app
     command: sh -c "npm ci --legacy-peer-deps && npm run dev"
@@ -47,7 +47,7 @@ services:
     # See docker/prometheus/prometheus.yml for scrape_config bearer_token usage.
 
   dashboard:
-    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    image: node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
     build: !reset null
     working_dir: /app/dashboard
     command: sh -c "npm ci --legacy-peer-deps && npm run dev -- -H 0.0.0.0 -p 3000"
