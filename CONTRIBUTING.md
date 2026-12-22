@@ -28,13 +28,13 @@ This project requires **Node.js 22.24.0 or a later 22.x** and will refuse to ins
 read it through `node-version-file`; do not hard-code `node-version` in them.
 When changing it, update the other pins below in the same pull request.
 
-| Artifact | Pin |
-|----------|-----|
-| `.nvmrc` | `22` |
-| `package.json` `engines` | `>=22` |
-| GitHub Actions workflows | read from `.nvmrc` |
-| Dockerfiles, Compose, devcontainer | `22` image tags |
-| `render.yaml` `NODE_VERSION` | `22` |
+| Artifact                           | Pin                |
+| ---------------------------------- | ------------------ |
+| `.nvmrc`                           | `22`               |
+| `package.json` `engines`           | `>=22`             |
+| GitHub Actions workflows           | read from `.nvmrc` |
+| Dockerfiles, Compose, devcontainer | `22` image tags    |
+| `render.yaml` `NODE_VERSION`       | `22`               |
 
 If you use [nvm](https://github.com/nvm-sh/nvm), running `nvm use` in the project root will activate the correct version automatically.
 
@@ -107,65 +107,67 @@ When cutting a release, update [`docs/release/compatibility-matrix.md`](docs/rel
 
 Run `npm run help` for this list in the terminal. When you add a script, describe it in `scripts-info` in `package.json` and add a row here. Variables are documented in `.env.example`.
 
-| Script | What it does and needs |
-|--------|------------------------|
-| `preinstall` | Lifecycle hook: stops installs on Node below 22. |
-| `setup` | Create and fund Stellar testnet wallets. Needs: internet. |
-| `pharmacy-api` | Pharmacy price API (port 3001). Needs: PHARMACY_1_PUBLIC_KEY, OZ_FACILITATOR_API_KEY. |
-| `bill-audit-api` | Bill audit API (port 3002). Needs: BILL_PROVIDER_PUBLIC_KEY, OZ_FACILITATOR_API_KEY. |
-| `drug-api` | Drug interaction API (port 3003). Needs: PHARMACY_2_PUBLIC_KEY, OZ_FACILITATOR_API_KEY. |
-| `agent` | Standalone agent server (port 3004). Needs: LLM_API_KEY, AGENT_SECRET_KEY, CAREGIVER_TOKEN, OZ_FACILITATOR_API_KEY. |
-| `pharmacy-payment` | Pharmacy MPP payment server (port 3005). Needs: PHARMACY_1_PUBLIC_KEY, MPP_SECRET_KEY. |
-| `services` | Run the four APIs together. Needs: the variables of each. |
-| `start` | Unified server with all services. Needs: LLM_API_KEY, AGENT_SECRET_KEY, CAREGIVER_TOKEN, MPP_SECRET_KEY, PHARMACY_1_PUBLIC_KEY, BILL_PROVIDER_PUBLIC_KEY. |
-| `dev` | Same as start. |
-| `lint` | Type-check with tsc -b (same as typecheck). |
-| `typecheck` | Type-check with tsc -b. |
-| `build` | Compile the server to dist/. |
-| `help` | List every script. |
-| `gen-openapi` | Regenerate docs/openapi.yml. |
-| `gen-openapi:watch` | Regenerate docs/openapi.yml on changes. |
-| `validate:openapi` | Check docs/openapi.yml is valid and up to date. |
-| `test` | Run the root Vitest tests. |
-| `test:changed` | Run tests affected by your changes. Needs: git. |
-| `test:all` | Run root and dashboard tests. Needs: dashboard dependencies. |
-| `test:watch` | Run tests in watch mode. |
-| `e2e` | Playwright end-to-end tests. Needs: npm install in dashboard/ and e2e/, Chromium (npm --prefix e2e run install:browsers). |
-| `e2e:debug` | Playwright UI mode. Needs: same as e2e, plus a display. |
-| `load` | Agent run load test. Needs: k6, a running agent server, CAREGIVER_TOKEN. |
-| `load:agent-run-rotation` | Key rotation load test. Needs: k6, NEW_AGENT_SECRET_KEY, server started with the rotation hook (load/README.md). |
-| `load:bill-audit` | Bill audit load test. Needs: k6, bill-audit-api running. |
-| `load:pharmacy-compare` | Price comparison load test. Needs: k6, running server. |
-| `load:drug-interactions` | Drug interaction load test. Needs: k6, running server. |
-| `load:pharmacy-order` | Pharmacy order load test. Needs: k6, running server. |
-| `load:agent-stream` | Agent event stream load test. Needs: k6, running server. |
-| `check:env-vars` | Check .env.example variables are used in code. |
-| `check:env-sync` | Check .env.example matches the env var checker. |
-| `check:runbook-index` | Check the runbook index is complete. |
-| `check:vitest-lock` | Check vitest and coverage versions match. |
-| `check:orphaned-tests` | Find test files Vitest does not include. |
-| `simulate:spending-reset` | Simulate the daily spending reset. Optional: SPENDING_TIMEZONE. |
-| `drill:wallet-low` | Low-wallet drill; dry run unless --agent-url is given. |
-| `drill:rotate-secrets` | Secret rotation rehearsal (dry run); writes to the audit log. |
-| `generate:sample-bill` | Generate a sample medical bill PDF. |
-| `clear:stale-locks` | List stale lock files; --yes deletes them. |
-| `benchmark:investigations` | Benchmarks for issues #1323 and #1325. |
-| `benchmark:investigations:1319-1322` | Benchmarks for issues #1319-#1322. |
-| `benchmark:transactions` | Benchmark transaction pagination. |
-| `benchmark:security-middleware` | Benchmark security middleware overhead. |
-| `benchmark:scaling` | Benchmarks for issues #1295-#1298. |
-| `benchmark:pharmacy-compare` | Benchmark price comparison. |
-| `benchmark:pricing-fanout` | Benchmark pricing provider fan-out. |
-| `benchmark:spending-policy` | Benchmark spending policy checks. |
-| `benchmark:redis-rate-limit` | Benchmark rate-limit counters (mock Redis, no server needed). |
-| `benchmark:audit-log` | Benchmark audit log growth. |
-| `benchmark:agent-queue` | Benchmark agent queue concurrency with the mock LLM. |
-| `seed:recipients` | Seed synthetic care recipients into data/. |
-| `seed:orders` | Seed synthetic pharmacy orders into data/. |
-| `seed:adherence` | Seed adherence records. Needs: --recipient &lt;id&gt;. |
-| `reset:data` | Delete local data/ contents (prompts first). |
-| `docker:down:clean` | docker compose down -v, deleting volumes (prompts first). Needs: Docker. |
-| `inspect:pharmacy-db` | Summarise the local pharmacy SQLite database. Needs: existing database. |
+| Script                               | What it does and needs                                                                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preinstall`                         | Lifecycle hook: stops installs on Node below 22.                                                                                                          |
+| `setup`                              | Create and fund Stellar testnet wallets. Needs: internet.                                                                                                 |
+| `pharmacy-api`                       | Pharmacy price API (port 3001). Needs: PHARMACY_1_PUBLIC_KEY, OZ_FACILITATOR_API_KEY.                                                                     |
+| `bill-audit-api`                     | Bill audit API (port 3002). Needs: BILL_PROVIDER_PUBLIC_KEY, OZ_FACILITATOR_API_KEY.                                                                      |
+| `drug-api`                           | Drug interaction API (port 3003). Needs: PHARMACY_2_PUBLIC_KEY, OZ_FACILITATOR_API_KEY.                                                                   |
+| `agent`                              | Standalone agent server (port 3004). Needs: LLM_API_KEY, AGENT_SECRET_KEY, CAREGIVER_TOKEN, OZ_FACILITATOR_API_KEY.                                       |
+| `pharmacy-payment`                   | Pharmacy MPP payment server (port 3005). Needs: PHARMACY_1_PUBLIC_KEY, MPP_SECRET_KEY.                                                                    |
+| `services`                           | Run the four APIs together. Needs: the variables of each.                                                                                                 |
+| `start`                              | Unified server with all services. Needs: LLM_API_KEY, AGENT_SECRET_KEY, CAREGIVER_TOKEN, MPP_SECRET_KEY, PHARMACY_1_PUBLIC_KEY, BILL_PROVIDER_PUBLIC_KEY. |
+| `dev`                                | Same as start.                                                                                                                                            |
+| `lint`                               | Type-check with tsc -b (same as typecheck).                                                                                                               |
+| `format`                             | Format repository files with Prettier.                                                                                                                    |
+| `format:check`                       | Check repository formatting with Prettier without writing changes.                                                                                        |
+| `typecheck`                          | Type-check with tsc -b.                                                                                                                                   |
+| `build`                              | Compile the server to dist/.                                                                                                                              |
+| `help`                               | List every script.                                                                                                                                        |
+| `gen-openapi`                        | Regenerate docs/openapi.yml.                                                                                                                              |
+| `gen-openapi:watch`                  | Regenerate docs/openapi.yml on changes.                                                                                                                   |
+| `validate:openapi`                   | Check docs/openapi.yml is valid and up to date.                                                                                                           |
+| `test`                               | Run the root Vitest tests.                                                                                                                                |
+| `test:changed`                       | Run tests affected by your changes. Needs: git.                                                                                                           |
+| `test:all`                           | Run root and dashboard tests. Needs: dashboard dependencies.                                                                                              |
+| `test:watch`                         | Run tests in watch mode.                                                                                                                                  |
+| `e2e`                                | Playwright end-to-end tests. Needs: npm install in dashboard/ and e2e/, Chromium (npm --prefix e2e run install:browsers).                                 |
+| `e2e:debug`                          | Playwright UI mode. Needs: same as e2e, plus a display.                                                                                                   |
+| `load`                               | Agent run load test. Needs: k6, a running agent server, CAREGIVER_TOKEN.                                                                                  |
+| `load:agent-run-rotation`            | Key rotation load test. Needs: k6, NEW_AGENT_SECRET_KEY, server started with the rotation hook (load/README.md).                                          |
+| `load:bill-audit`                    | Bill audit load test. Needs: k6, bill-audit-api running.                                                                                                  |
+| `load:pharmacy-compare`              | Price comparison load test. Needs: k6, running server.                                                                                                    |
+| `load:drug-interactions`             | Drug interaction load test. Needs: k6, running server.                                                                                                    |
+| `load:pharmacy-order`                | Pharmacy order load test. Needs: k6, running server.                                                                                                      |
+| `load:agent-stream`                  | Agent event stream load test. Needs: k6, running server.                                                                                                  |
+| `check:env-vars`                     | Check .env.example variables are used in code.                                                                                                            |
+| `check:env-sync`                     | Check .env.example matches the env var checker.                                                                                                           |
+| `check:runbook-index`                | Check the runbook index is complete.                                                                                                                      |
+| `check:vitest-lock`                  | Check vitest and coverage versions match.                                                                                                                 |
+| `check:orphaned-tests`               | Find test files Vitest does not include.                                                                                                                  |
+| `simulate:spending-reset`            | Simulate the daily spending reset. Optional: SPENDING_TIMEZONE.                                                                                           |
+| `drill:wallet-low`                   | Low-wallet drill; dry run unless --agent-url is given.                                                                                                    |
+| `drill:rotate-secrets`               | Secret rotation rehearsal (dry run); writes to the audit log.                                                                                             |
+| `generate:sample-bill`               | Generate a sample medical bill PDF.                                                                                                                       |
+| `clear:stale-locks`                  | List stale lock files; --yes deletes them.                                                                                                                |
+| `benchmark:investigations`           | Benchmarks for issues #1323 and #1325.                                                                                                                    |
+| `benchmark:investigations:1319-1322` | Benchmarks for issues #1319-#1322.                                                                                                                        |
+| `benchmark:transactions`             | Benchmark transaction pagination.                                                                                                                         |
+| `benchmark:security-middleware`      | Benchmark security middleware overhead.                                                                                                                   |
+| `benchmark:scaling`                  | Benchmarks for issues #1295-#1298.                                                                                                                        |
+| `benchmark:pharmacy-compare`         | Benchmark price comparison.                                                                                                                               |
+| `benchmark:pricing-fanout`           | Benchmark pricing provider fan-out.                                                                                                                       |
+| `benchmark:spending-policy`          | Benchmark spending policy checks.                                                                                                                         |
+| `benchmark:redis-rate-limit`         | Benchmark rate-limit counters (mock Redis, no server needed).                                                                                             |
+| `benchmark:audit-log`                | Benchmark audit log growth.                                                                                                                               |
+| `benchmark:agent-queue`              | Benchmark agent queue concurrency with the mock LLM.                                                                                                      |
+| `seed:recipients`                    | Seed synthetic care recipients into data/.                                                                                                                |
+| `seed:orders`                        | Seed synthetic pharmacy orders into data/.                                                                                                                |
+| `seed:adherence`                     | Seed adherence records. Needs: --recipient &lt;id&gt;.                                                                                                    |
+| `reset:data`                         | Delete local data/ contents (prompts first).                                                                                                              |
+| `docker:down:clean`                  | docker compose down -v, deleting volumes (prompts first). Needs: Docker.                                                                                  |
+| `inspect:pharmacy-db`                | Summarise the local pharmacy SQLite database. Needs: existing database.                                                                                   |
 
 ## Test Layout
 
@@ -173,10 +175,10 @@ CareGuard splits tests across two projects configured via [`vitest.workspace.ts`
 
 ### Project Boundaries & Glob Patterns
 
-| Project | Config File | Glob Patterns | Environment | Description |
-|---------|-------------|---------------|-------------|-------------|
-| **Root** | [`vitest.config.ts`](vitest.config.ts) | `agent/**/__tests__/**/*.test.{ts,tsx}`<br>`agent/**/evals/**/*.spec.{ts,tsx}`<br>`services/**/__tests__/**/*.test.{ts,tsx}`<br>`shared/**/__tests__/**/*.test.{ts,tsx}`<br>`scripts/**/__tests__/**/*.test.{ts,tsx}`<br>`tests/**/*.test.{ts,tsx}` | `node` | Backend APIs, AI agent logic, shared libraries, and utility scripts |
-| **Dashboard** | [`dashboard/vitest.config.ts`](dashboard/vitest.config.ts) | `dashboard/src/**/*.test.{ts,tsx}`<br>`dashboard/tests/**/*.test.{ts,tsx}` | `jsdom` | Next.js dashboard UI components, hooks, and client-side logic |
+| Project       | Config File                                                | Glob Patterns                                                                                                                                                                                                                                       | Environment | Description                                                         |
+| ------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------- |
+| **Root**      | [`vitest.config.ts`](vitest.config.ts)                     | `agent/**/__tests__/**/*.test.{ts,tsx}`<br>`agent/**/evals/**/*.spec.{ts,tsx}`<br>`services/**/__tests__/**/*.test.{ts,tsx}`<br>`shared/**/__tests__/**/*.test.{ts,tsx}`<br>`scripts/**/__tests__/**/*.test.{ts,tsx}`<br>`tests/**/*.test.{ts,tsx}` | `node`      | Backend APIs, AI agent logic, shared libraries, and utility scripts |
+| **Dashboard** | [`dashboard/vitest.config.ts`](dashboard/vitest.config.ts) | `dashboard/src/**/*.test.{ts,tsx}`<br>`dashboard/tests/**/*.test.{ts,tsx}`                                                                                                                                                                          | `jsdom`     | Next.js dashboard UI components, hooks, and client-side logic       |
 
 ### Running Tests
 
@@ -216,12 +218,12 @@ Dependencies are kept up to date automatically via [Dependabot](.github/dependab
 
 ### What gets updated automatically
 
-| Ecosystem | Directory | Schedule | Auto-merge |
-|-----------|-----------|----------|------------|
-| npm (root) | `/` | Weekly (Monday) | patch + minor |
-| npm (dashboard) | `/dashboard` | Weekly (Monday) | patch + minor |
-| GitHub Actions | `/.github/workflows` | Weekly (Monday) | patch + minor |
-| Docker | `/` | Weekly (Monday) | patch + minor |
+| Ecosystem       | Directory            | Schedule        | Auto-merge    |
+| --------------- | -------------------- | --------------- | ------------- |
+| npm (root)      | `/`                  | Weekly (Monday) | patch + minor |
+| npm (dashboard) | `/dashboard`         | Weekly (Monday) | patch + minor |
+| GitHub Actions  | `/.github/workflows` | Weekly (Monday) | patch + minor |
+| Docker          | `/`                  | Weekly (Monday) | patch + minor |
 
 Dependabot's `github-actions` ecosystem continues to update actions pinned to full commit SHAs by proposing commit-SHA/digest update pull requests. See [Keeping your actions up to date with Dependabot](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/auto-update-actions).
 
@@ -240,14 +242,15 @@ Related packages are batched into a single PR to reduce noise:
 To prevent silent drift between the root and `dashboard/` workspaces, the following
 pins are intentionally aligned and checked in CI/lint:
 
-| Package | Root | Dashboard | Strategy | Rationale |
-|---------|------|-----------|----------|-----------|
-| `@types/node` | `^25.6.0` | `^25.6.0` | **Exact caret major aligned** — both `^25.6.0` | `engines.node >=22` requires Node 22+ globals/APIs. Node 20 types (`^20`) omit `fetch`/`ReadableStream`/`URLPattern` refinements and other lib updates, causing incorrect type-checking for dashboard server code and API routes. Majors are intentionally aligned on `25` (latest compatible with `>=22`). Any Node 20-specific type workarounds must be removed; `tsc --noEmit` is run on both workspaces in CI. |
-| `tailwindcss` | `^4.3.1` | `^4.3.1` | **Pinned minor `^4.3.1`** | `^4` allowed dashboard to resolve `4.2.x` while root used `4.3.1`, silently diverging utility-class behavior between builds. Pinning both to `^4.3.1` guarantees reproducible builds and identical utility output. Verify with `npm ls tailwindcss` and diff Tailwind build output before/after bumps. |
-| `@tailwindcss/postcss` | `^4.3.1` | `^4.3.1` | **Pinned minor `^4.3.1`** | Same rationale as `tailwindcss` — the PostCSS plugin must match the Tailwind minor to avoid untested 4.x combinations. Lockfiles are regenerated so both workspaces resolve identical versions. |
-| `react` / `react-dom` | `^19.2.5` | `^19.2.5` | **Caret `^19.2.5` on both** | Mixed strategies (root `^19.2.5` vs dashboard exact `19.2.5`) risk silent drift and duplicate React copies, which breaks hooks/context. The project standardizes on **caret** to allow Dependabot patch/minor auto-merges while keeping the range identical. Verify with `npm ls react` (and `npm ls react-dom`) — must show a single deduped version. Exact pinning was considered but rejected because it blocks automated security patches. |
+| Package                | Root      | Dashboard | Strategy                                       | Rationale                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------- | --------- | --------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@types/node`          | `^25.6.0` | `^25.6.0` | **Exact caret major aligned** — both `^25.6.0` | `engines.node >=22` requires Node 22+ globals/APIs. Node 20 types (`^20`) omit `fetch`/`ReadableStream`/`URLPattern` refinements and other lib updates, causing incorrect type-checking for dashboard server code and API routes. Majors are intentionally aligned on `25` (latest compatible with `>=22`). Any Node 20-specific type workarounds must be removed; `tsc --noEmit` is run on both workspaces in CI.                             |
+| `tailwindcss`          | `^4.3.1`  | `^4.3.1`  | **Pinned minor `^4.3.1`**                      | `^4` allowed dashboard to resolve `4.2.x` while root used `4.3.1`, silently diverging utility-class behavior between builds. Pinning both to `^4.3.1` guarantees reproducible builds and identical utility output. Verify with `npm ls tailwindcss` and diff Tailwind build output before/after bumps.                                                                                                                                         |
+| `@tailwindcss/postcss` | `^4.3.1`  | `^4.3.1`  | **Pinned minor `^4.3.1`**                      | Same rationale as `tailwindcss` — the PostCSS plugin must match the Tailwind minor to avoid untested 4.x combinations. Lockfiles are regenerated so both workspaces resolve identical versions.                                                                                                                                                                                                                                                |
+| `react` / `react-dom`  | `^19.2.5` | `^19.2.5` | **Caret `^19.2.5` on both**                    | Mixed strategies (root `^19.2.5` vs dashboard exact `19.2.5`) risk silent drift and duplicate React copies, which breaks hooks/context. The project standardizes on **caret** to allow Dependabot patch/minor auto-merges while keeping the range identical. Verify with `npm ls react` (and `npm ls react-dom`) — must show a single deduped version. Exact pinning was considered but rejected because it blocks automated security patches. |
 
 **Preventing future drift:**
+
 - `npm ls react`, `npm ls tailwindcss`, and `npm ls @tailwindcss/postcss` must show single resolved versions; add to CI if not present.
 - Dependabot groups (`next`+`react`+`react-dom` and `tailwindcss`+`@tailwindcss/*`) are kept in sync — do not update one workspace without the other.
 - A manual lint check: `node -p "require('./package.json').devDependencies.react === require('./dashboard/package.json').dependencies.react"` should be truthy for the shared packages above.
@@ -341,6 +344,7 @@ npm run clear:stale-locks -- --yes
 
 Use `--root=<path>` for a different data directory and
 `--older-than-minutes=<n>` to adjust the stale-lock threshold.
+
 ## Environment Variable Sync
 
 When adding a new environment variable:

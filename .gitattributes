@@ -1,0 +1,56 @@
+# CareGuard Git attributes — EOL normalization, linguist rules, and binary markers
+
+# Enforce LF line endings across all text files by default
+* text=auto eol=lf
+
+# Explicit text files (always LF)
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.svg text eol=lf
+*.sh text eol=lf
+*.bash text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf
+.env.example text eol=lf
+.env.local.example text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+.dockerignore text eol=lf
+.prettierrc text eol=lf
+.prettierignore text eol=lf
+.nvmrc text eol=lf
+.npmrc text eol=lf
+
+# Generated lockfiles: collapse in PR diffs and exclude from Linguist stats
+package-lock.json linguist-generated=true -diff
+**/package-lock.json linguist-generated=true -diff
+pnpm-lock.yaml linguist-generated=true -diff
+yarn.lock linguist-generated=true -diff
+
+# Binary assets (never perform EOL conversion or text diffs)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.pdf binary
+*.sqlite binary
+*.db binary
+*.zip binary
+*.tar.gz binary
