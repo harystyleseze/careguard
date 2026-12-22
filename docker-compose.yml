@@ -256,7 +256,7 @@ services:
 
   grafana:
     profiles: [monitoring]
-    image: grafana/grafana:11.3.0@sha256:a0f881232a6fb71a0554a47d0fe2203b6888fe77f4cefb7ea62bed7eb54e13c3
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     environment:
       # No default admin credentials: Compose fails fast when either value is
       # unset or empty. Set both in .env (see .env.example).
