@@ -2,6 +2,14 @@
 
 title = "CareGuard custom secret patterns"
 
+[allowlist]
+description = "Scoped allowlist for example environment templates containing placeholder values only"
+paths = [
+  '''^\.env\.example$''',
+  '''^dashboard/\.env\.example$''',
+  '''^dashboard/\.env\.local\.example$''',
+]
+
 [[rules]]
 id = "stellar-secret-seed"
 description = "Stellar Secret Seed Key"
@@ -9,9 +17,11 @@ regex = '''S[A-Z2-7]{55}'''
 tags = ["key", "stellar"]
 
 [rules.allowlist]
-description = "Checksum-valid testnet keypairs used only as test fixtures, never real secrets"
+description = "Known non-production Stellar testnet fixtures and obvious synthetic placeholders"
 regexes = [
   '''SAQDKF5AKPWQZRXGHLH523VC7DU46U7IEQNOALOUO2A2UR55NWPVDRGF''', # tests/setup.ts fallback AGENT_SECRET_KEY
+  '''SBX2LIVWZODYENA5Z65RDFBPGBOMVD66BVHX455OG5DYD5N6DYYBEADN''', # .github/workflows/e2e.yml Playwright E2E test key
+  '''S(?:A{55}|X{55})''', # synthetic repeated-character placeholders
 ]
 
 [[rules]]
@@ -20,8 +30,22 @@ description = "Groq API Key"
 regex = '''gsk_[a-zA-Z0-9]{40,}'''
 tags = ["key", "groq"]
 
+[rules.allowlist]
+description = "Synthetic Groq API key placeholders"
+regexes = [
+  '''gsk_(?:example|placeholder|your)[a-zA-Z0-9_-]*''',
+  '''gsk_(?:0{40,}|x{40,}|X{40,})''',
+]
+
 [[rules]]
 id = "openai-api-key"
 description = "OpenAI API Key"
 regex = '''sk-[a-zA-Z0-9]{20,}'''
 tags = ["key", "openai"]
+
+[rules.allowlist]
+description = "Synthetic OpenAI API key placeholders"
+regexes = [
+  '''sk-(?:example|placeholder|your)[a-zA-Z0-9_-]*''',
+  '''sk-(?:0{20,}|x{20,}|X{20,})''',
+]
