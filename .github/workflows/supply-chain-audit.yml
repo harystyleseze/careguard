@@ -1,0 +1,90 @@
+name: Supply Chain Audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/**"
+      - ".github/workflows/supply-chain-audit.yml"
+  pull_request:
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/**"
+      - ".github/workflows/supply-chain-audit.yml"
+  schedule:
+    - cron: "30 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  osv-scan:
+    name: OSV lockfile scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Run OSV-Scanner
+        id: osv
+        uses: google/osv-scanner-action@40a8940a65eab1544a6af759e43d936201a131a2 # v2.0.3
+        continue-on-error: true
+        with:
+          scan-args: |-
+            --format=sarif
+            --output=osv-results.sarif
+            --lockfile=package-lock.json
+            --lockfile=pnpm-lock.yaml
+
+      - name: Upload OSV SARIF
+        if: always() && hashFiles('osv-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@70c165ac82ca0e33a10e9741508dd0ccb4dcf080 # v3.31.9
+        with:
+          sarif_file: osv-results.sarif
+          category: osv-scanner
+
+      - name: Upload OSV scan artifact
+        if: always() && hashFiles('osv-results.sarif') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: osv-scan-results
+          path: osv-results.sarif
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Fail when OSV-Scanner reports findings
+        if: steps.osv.outcome == 'failure'
+        run: |
+          echo "OSV-Scanner reported vulnerabilities. See the SARIF report/artifact for details."
+          exit 1
+
+  pinned-actions:
+    name: Pinned action audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Verify GitHub Actions are pinned to SHAs
+        uses: zgosalvez/github-actions-ensure-sha-pinned-actions@fc87bb5b5a97953d987372e74478de634726b3e5 # v3.0.25

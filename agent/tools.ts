@@ -267,34 +267,65 @@ async function getRecommendedFee(): Promise<string> {
 
 export const TX_HASH_EXTRACTION_FAILED = "extraction_failed" as const;
 
-// Helper: extract real Stellar tx hash from x402 PAYMENT-RESPONSE header.
-// Returns undefined when no header is present, TX_HASH_EXTRACTION_FAILED when
-// the header is present but all decode strategies fail (logged + counted), or
-// a 64-char hex hash on success. Callers must check for the sentinel before
-// passing the result to waitForStellarSettlement (#191).
+// Helper: extract real Stellar tx hash from x402 payment response headers.
+// Checks PAYMENT-RESPONSE then X-PAYMENT-RESPONSE (and lowercase variants).
+// Returns TX_HASH_EXTRACTION_FAILED when the header is missing, malformed, or
+// undecodable (logged + counted), or a 64-char hex hash on success. Callers
+// must check for the sentinel before passing the result to
+// waitForStellarSettlement (#191).
 export function extractX402TxHash(
   response: Response,
 ): string | typeof TX_HASH_EXTRACTION_FAILED | undefined {
-  const header =
-    response.headers.get("PAYMENT-RESPONSE") ||
-    response.headers.get("payment-response") ||
-    response.headers.get("X-PAYMENT-RESPONSE");
-  if (!header) return undefined;
+  const header = (() => {
+    try {
+      return (
+        response.headers.get("PAYMENT-RESPONSE") ||
+        response.headers.get("X-PAYMENT-RESPONSE") ||
+        response.headers.get("payment-response") ||
+        response.headers.get("x-payment-response") ||
+        undefined
+      );
+    } catch {
+      return undefined;
+    }
+  })();
+
+  if (!header) {
+    logger.warn(
+      "[x402] extractX402TxHash: missing PAYMENT-RESPONSE/X-PAYMENT-RESPONSE header; hash unverifiable on-chain",
+    );
+    x402TxExtractionFailedTotal.inc();
+    return TX_HASH_EXTRACTION_FAILED;
+  }
+
+  const value = typeof header === "string" ? header.trim() : "";
+  if (!value) {
+    logger.warn(
+      "[x402] extractX402TxHash: empty payment response header; hash unverifiable on-chain",
+    );
+    x402TxExtractionFailedTotal.inc();
+    return TX_HASH_EXTRACTION_FAILED;
+  }
 
   // Strategy 1: decode the structured payment-response header
   try {
-    const decoded = decodePaymentResponseHeader(header);
-    if (decoded.transaction) return decoded.transaction;
+    const decoded = decodePaymentResponseHeader(value);
+    const tx = (decoded as any)?.transaction;
+    if (typeof tx === "string" && STELLAR_TX_HASH_RE.test(tx)) return tx;
+    if (typeof tx === "string" && tx.trim()) {
+      const trimmed = tx.trim();
+      if (STELLAR_TX_HASH_RE.test(trimmed)) return trimmed;
+    }
   } catch {
     // fall through to strategy 2
   }
 
   // Strategy 2: the header itself might be a raw 64-char hex hash
-  if (STELLAR_TX_HASH_RE.test(header)) return header;
+  if (STELLAR_TX_HASH_RE.test(value)) return value;
 
   // All strategies failed — log full header for debugging and count the event
   logger.warn(
-    { paymentResponseHeader: header.slice(0, 500) },
+    { paymentResponseHeader: value.slice(0, 500) },
     "[x402] extractX402TxHash: all extraction strategies failed; hash unverifiable on-chain",
   );
   x402TxExtractionFailedTotal.inc();
