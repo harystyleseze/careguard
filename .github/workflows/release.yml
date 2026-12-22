@@ -6,18 +6,25 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
-  pull-requests: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   draft-release:
     name: Draft GitHub Release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
     outputs:
       release-body: ${{ steps.release-drafter.outputs.body }}
       tag-name: ${{ github.ref_name }}
     steps:
-      - uses: release-drafter/release-drafter@v6
+      - uses: release-drafter/release-drafter@6a93d829887aa2e0748befe2e808c66c0ec6e4c7 # v6
         id: release-drafter
         with:
           config-name: release-drafter.yml
@@ -28,22 +35,105 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RENDER_DEPLOY_URL: ${{ vars.RENDER_DEPLOY_URL || 'https://careguard.onrender.com' }}
 
+  sign-and-upload-assets:
+    name: Build, sign, and attach release artifacts
+    needs: draft-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Keyless OIDC signing (id-token: write) is scoped exclusively to this job.
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      TAG: ${{ needs.draft-release.outputs.tag-name }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies and build
+        run: |
+          npm ci
+          npm run build
+          cp services/bill-audit-api/duplicates-allowlist.json dist/services/bill-audit-api/duplicates-allowlist.json
+          cp services/bill-audit-api/audit_thresholds.json dist/services/bill-audit-api/audit_thresholds.json
+
+      - name: Package build archive
+        run: |
+          mkdir -p release-assets
+          tar -czf "release-assets/careguard-${TAG}.tar.gz" dist package.json package-lock.json README.md CHANGELOG.md
+
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: release-assets/careguard-${{ needs.draft-release.outputs.tag-name }}-sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-assets
+          sha256sum "careguard-${TAG}.tar.gz" "careguard-${TAG}-sbom.spdx.json" > SHA256SUMS.txt
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign release artifacts with Cosign (keyless OIDC)
+        run: |
+          for file in             "release-assets/careguard-${TAG}.tar.gz"             "release-assets/careguard-${TAG}-sbom.spdx.json"             "release-assets/SHA256SUMS.txt"; do
+            cosign sign-blob --yes --bundle "${file}.sigstore.json" "${file}"
+          done
+
+      - name: Attach artifacts and signatures to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${TAG}"             "release-assets/careguard-${TAG}.tar.gz"             "release-assets/careguard-${TAG}.tar.gz.sigstore.json"             "release-assets/careguard-${TAG}-sbom.spdx.json"             "release-assets/careguard-${TAG}-sbom.spdx.json.sigstore.json"             "release-assets/SHA256SUMS.txt"             "release-assets/SHA256SUMS.txt.sigstore.json"             --clobber
+
+      - name: Write verification instructions to job summary
+        run: |
+          {
+            echo "### Release artifacts (${TAG})"
+            echo ""
+            echo "Verify any downloaded release asset with Cosign:"
+            echo ""
+            echo '```sh'
+            echo "cosign verify-blob careguard-${TAG}.tar.gz \"
+            echo "  --bundle careguard-${TAG}.tar.gz.sigstore.json \"
+            echo "  --certificate-identity-regexp '^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/v' \"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   update-changelog:
     name: Update CHANGELOG.md
     runs-on: ubuntu-latest
     needs: draft-release
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: main
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: stefanzweifel/changelog-updater-action@v1
+      - uses: stefanzweifel/changelog-updater-action@c3660f6019ba507bbd3328a01f623b2b3f7f46ba # v1
         with:
           latest-changelog: ${{ needs.draft-release.outputs.release-body }}
           release-notes-heading: ${{ needs.draft-release.outputs.tag-name }}
 
-      - uses: stefanzweifel/git-auto-commit-action@v5
+      - uses: stefanzweifel/git-auto-commit-action@b863ae1933cb653a53c021fe36dbb774e1fb9403 # v5
         with:
           commit_message: "chore: update CHANGELOG.md for ${{ needs.draft-release.outputs.tag-name }}"
           file_pattern: CHANGELOG.md
