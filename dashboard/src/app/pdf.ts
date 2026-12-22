@@ -14,7 +14,14 @@ import type {
 import { DEFAULT_PDF_THEME, type PdfTheme } from "../lib/pdf-theme";
 import { formatVital, type RecipientProfile, type Vital } from "../lib/types";
 import { TX_HASH_DISPLAY_LENGTH, truncateTransactionHash } from "../lib/tx-hash";
-import { DEFAULT_LOCALE, formatDateTime, type Locale } from "../i18n";
+import {
+  DEFAULT_LOCALE,
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  type Locale,
+} from "../i18n";
 
 type AutoTableDoc = jsPDF & { lastAutoTable?: { finalY: number } };
 
@@ -143,16 +150,16 @@ export function downloadBillAuditPDF(
   let y = 58;
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Total Charged: $${auditResult.totalCharged}`, 14, y);
+  doc.text(`Total Charged: ${formatCurrency(auditResult.totalCharged, locale)}`, 14, y);
   doc.setTextColor(239, 68, 68); // red-500
-  doc.text(`Overcharges Found: $${auditResult.totalOvercharge}`, 80, y);
+  doc.text(`Overcharges Found: ${formatCurrency(auditResult.totalOvercharge, locale)}`, 80, y);
   doc.setTextColor(34, 197, 94); // green-500
-  doc.text(`Corrected Amount: $${auditResult.totalCorrect}`, 146, y);
+  doc.text(`Corrected Amount: ${formatCurrency(auditResult.totalCorrect, locale)}`, 146, y);
   y += 4;
   doc.setTextColor(100, 116, 139);
   doc.setFontSize(9);
   doc.text(
-    `${auditResult.errorCount} errors found${typeof auditResult.savingsPercent === "number" ? ` (${auditResult.savingsPercent}% of total bill)` : ""}`,
+    `${formatNumber(auditResult.errorCount, locale)} errors found${typeof auditResult.savingsPercent === "number" ? ` (${formatNumber(auditResult.savingsPercent, locale)}% of total bill)` : ""}`,
     14,
     y + 4,
   );
@@ -169,10 +176,10 @@ export function downloadBillAuditPDF(
     body: filteredItems.map((item) => [
       item.description,
       item.cptCode || "-",
-      item.quantity,
-      `$${item.chargedAmount}`,
+      formatNumber(item.quantity, locale),
+      formatCurrency(item.chargedAmount, locale),
       item.status === "valid" ? "OK" : item.status.toUpperCase(),
-      item.status !== "valid" ? `$${item.suggestedAmount}` : "-",
+      item.status !== "valid" ? formatCurrency(item.suggestedAmount, locale) : "-",
     ]),
     headStyles: { fillColor: theme.headerColor, fontSize: 8 },
     bodyStyles: { fontSize: 8 },
@@ -184,7 +191,7 @@ export function downloadBillAuditPDF(
     didDrawPage: (data) => {
       // Re-draw the CareGuard page header on every page beyond the first.
       if (data.pageNumber > 1) {
-        addHeader(doc, "Medical Bill Audit Report (cont.)", subtitle, theme);
+        addHeader(doc, "Medical Bill Audit Report (cont.)", subtitle, theme, locale);
       }
     },
     didParseCell: (data) => {
@@ -216,7 +223,7 @@ export function downloadBillAuditPDF(
 
   if (recStartY + recLines.length * REC_LINE_HEIGHT > PAGE_BOTTOM) {
     doc.addPage();
-    addHeader(doc, "Medical Bill Audit Report (cont.)", subtitle, theme);
+    addHeader(doc, "Medical Bill Audit Report (cont.)", subtitle, theme, locale);
     doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
     doc.text(recLines, 14, 58);
@@ -261,7 +268,7 @@ export function downloadMedicationPDF(
   addHeader(
     doc,
     "Medication Price Comparison Report",
-    `Patient: ${formatRecipient(recipient)} | ${params.priceResults.length} Medications Compared`,
+    `Patient: ${formatRecipient(recipient)} | ${formatNumber(params.priceResults.length, locale)} Medications Compared`,
     theme,
     locale,
   );
@@ -278,7 +285,7 @@ export function downloadMedicationPDF(
   doc.setFontSize(11);
   doc.setTextColor(...theme.accentColor);
   doc.text(
-    `Total Potential Savings: $${totalSavings.toFixed(2)}/month ($${(totalSavings * 12).toFixed(2)}/year)`,
+    `Total Potential Savings: ${formatCurrency(totalSavings, locale, 2)}/month (${formatCurrency(totalSavings * 12, locale, 2)}/year)`,
     14,
     y,
   );
@@ -292,7 +299,7 @@ export function downloadMedicationPDF(
     doc.setFontSize(8);
     doc.setTextColor(...theme.accentColor);
     doc.text(
-      `Save $${r.potentialSavings || 0}/mo (${r.savingsPercent || 0}%)`,
+      `Save ${formatCurrency(r.potentialSavings || 0, locale)}/mo (${formatNumber(r.savingsPercent || 0, locale)}%)`,
       60,
       y,
     );
@@ -303,7 +310,7 @@ export function downloadMedicationPDF(
       head: [["Pharmacy", "Price", "Distance", "In Stock"]],
       body: r.prices.map((p) => [
         p.pharmacyName,
-        `$${p.price}`,
+        formatCurrency(p.price, locale),
         p.distance || "-",
         p.inStock === true ? "Yes" : p.inStock === "unknown" ? "Unknown" : "No",
       ]),
@@ -370,7 +377,7 @@ export function downloadMedicationPDF(
         entry.medicationId,
         entry.severity,
         entry.description.slice(0, 60),
-        new Date(entry.timestamp).toLocaleDateString(),
+        formatDate(entry.timestamp, locale),
       ]),
       headStyles: { fillColor: [14, 116, 144], fontSize: 7 },
       bodyStyles: { fontSize: 7 },
@@ -421,7 +428,7 @@ export function downloadTransactionPDF(
   addHeader(
     doc,
     "Transaction Report",
-    `Patient: ${formatRecipient(recipient)} | ${transactions.length} Transactions`,
+    `Patient: ${formatRecipient(recipient)} | ${formatNumber(transactions.length, locale)} Transactions`,
     theme,
     locale,
   );
@@ -433,19 +440,19 @@ export function downloadTransactionPDF(
     doc.setFontSize(10);
     doc.setTextColor(15, 23, 42);
     doc.text(
-      `Medications: $${spending.spending.medications.toFixed(2)}`,
+      `Medications: ${formatCurrency(spending.spending.medications, locale, 2)}`,
       14,
       y,
     );
-    doc.text(`Bills: $${spending.spending.bills.toFixed(2)}`, 70, y);
+    doc.text(`Bills: ${formatCurrency(spending.spending.bills, locale, 2)}`, 70, y);
     doc.text(
-      `API Fees (x402): $${spending.spending.serviceFees.toFixed(4)}`,
+      `API Fees (x402): ${formatCurrency(spending.spending.serviceFees, locale, 4)}`,
       120,
       y,
     );
     y += 5;
     doc.setFontSize(11);
-    doc.text(`Total: $${spending.spending.total.toFixed(2)}`, 14, y);
+    doc.text(`Total: ${formatCurrency(spending.spending.total, locale, 2)}`, 14, y);
     y += 8;
   }
 
@@ -458,11 +465,11 @@ export function downloadTransactionPDF(
     body: transactions.map((tx) => {
       const { display, decodeFailed } = formatTxHashDisplay(tx.stellarTxHash);
       return [
-        new Date(tx.timestamp).toLocaleString(),
+        formatDateTime(tx.timestamp, locale),
         tx.type,
         tx.description.slice(0, 40),
         (tx as any).memo ?? "-",
-        `$${tx.amount < 0.01 ? tx.amount.toFixed(4) : tx.amount.toFixed(2)}`,
+        formatCurrency(tx.amount, locale, tx.amount < 0.01 ? 4 : 2),
         tx.status,
         decodeFailed
           ? {
@@ -488,7 +495,7 @@ export function downloadTransactionPDF(
     if (splitY > 230) {
       doc.addPage();
       splitY = 30;
-      addHeader(doc, "Caregiver Cost Splits", `Patient: ${formatRecipient(recipient)}`, theme);
+      addHeader(doc, "Caregiver Cost Splits", `Patient: ${formatRecipient(recipient)}`, theme, locale);
     }
     doc.setFontSize(11);
     doc.setTextColor(15, 23, 42);
@@ -499,12 +506,12 @@ export function downloadTransactionPDF(
     for (const split of options.costSplits) {
       for (const share of split.shares) {
         splitRows.push([
-          new Date(split.createdAt).toLocaleDateString(),
+          formatDate(split.createdAt, locale),
           split.description || "Healthcare Expense",
-          `$${split.totalAmount.toFixed(2)}`,
+          formatCurrency(split.totalAmount, locale, 2),
           split.payerName,
           share.caregiverName,
-          `$${share.amount.toFixed(2)}`,
+          formatCurrency(share.amount, locale, 2),
           share.status === "settled" ? "Paid Back" : "Owed",
         ]);
       }
@@ -552,7 +559,7 @@ export function downloadDisputeLetterPDF(
   addHeader(
     doc,
     "Medical Bill Dispute Letter",
-    `Patient: ${letter.recipientName} | Facility: ${letter.facility} | Overcharge: $${letter.totalOvercharge.toFixed(2)}`,
+    `Patient: ${letter.recipientName} | Facility: ${letter.facility} | Overcharge: ${formatCurrency(letter.totalOvercharge, locale, 2)}`,
     theme,
     locale,
   );
@@ -572,6 +579,7 @@ export function downloadDisputeLetterPDF(
         "Medical Bill Dispute Letter (cont.)",
         `Patient: ${letter.recipientName}`,
         theme,
+        locale,
       );
       doc.setFontSize(10);
       doc.setTextColor(15, 23, 42);
@@ -620,6 +628,7 @@ export function downloadAuditLogPDF(
   options?: AuditExportOptions,
 ): void {
   const theme = options?.theme ?? DEFAULT_PDF_THEME;
+  const locale = options?.locale ?? DEFAULT_LOCALE;
   const recipient = options?.recipient ?? {
     name: "Rosa Garcia",
     age: 78,
@@ -629,12 +638,12 @@ export function downloadAuditLogPDF(
   const requestId = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
   const fromLabel = options?.from
-    ? new Date(options.from).toLocaleDateString()
+    ? formatDate(options.from, locale)
     : "All time";
   const toLabel = options?.to
-    ? new Date(options.to).toLocaleDateString()
+    ? formatDate(options.to, locale)
     : "Now";
-  const subtitle = `Patient: ${formatRecipient(recipient)} | ${events.length} events | ${fromLabel} – ${toLabel}`;
+  const subtitle = `Patient: ${formatRecipient(recipient)} | ${formatNumber(events.length, locale)} events | ${fromLabel} – ${toLabel}`;
 
   let doc: AutoTableDoc;
   try {
@@ -652,7 +661,7 @@ export function downloadAuditLogPDF(
     creator: `CareGuard ${new Date().toISOString()}`,
   });
 
-  addHeader(doc, "Caregiver Accountability Report", subtitle, theme, options?.locale ?? DEFAULT_LOCALE);
+  addHeader(doc, "Caregiver Accountability Report", subtitle, theme, locale);
 
   let y = 58;
 
@@ -688,7 +697,7 @@ export function downloadAuditLogPDF(
             .slice(0, 80)
         : "-";
       return [
-        new Date(ev.timestamp).toLocaleString(),
+        formatDateTime(ev.timestamp, locale),
         ev.event,
         ev.actor,
         details,
@@ -711,6 +720,7 @@ export function downloadAuditLogPDF(
           "Caregiver Accountability Report (cont.)",
           subtitle,
           theme,
+          locale,
         );
       }
     },

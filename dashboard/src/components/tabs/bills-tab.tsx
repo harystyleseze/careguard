@@ -45,7 +45,7 @@ export interface BillsTabProps {
  */
 type BillAnnotations = Record<string, string>;
 
-export function BillsTab({ agentResult, recipient }: BillsTabProps) {
+export function BillsTab({ agentResult, recipient, locale = "en" }: BillsTabProps) {
   const [showErrorsOnly, setShowErrorsOnly] = useState(false);
   const [generatingDispute, setGeneratingDispute] = useState<string | null>(
     null,
@@ -91,12 +91,12 @@ export function BillsTab({ agentResult, recipient }: BillsTabProps) {
           emailHtml: generateDisputeHtml(auditResult, recipient, annotations),
           generatedAt: new Date().toISOString(),
         };
-        downloadDisputeLetterPDF(letter);
+        downloadDisputeLetterPDF(letter, { locale });
       } finally {
         setGeneratingDispute(null);
       }
     },
-    [recipient, allAnnotations],
+    [recipient, allAnnotations, locale],
   );
 
   const handleDisputeEmail = useCallback(
@@ -151,6 +151,7 @@ export function BillsTab({ agentResult, recipient }: BillsTabProps) {
                         {
                           errorsOnly: showErrorsOnly,
                           recipient,
+                          locale,
                         },
                       )
                     }

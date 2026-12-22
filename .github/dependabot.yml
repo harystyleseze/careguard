@@ -86,11 +86,10 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 5
-    labels:
-      - "deps"
-    reviewers:
-      - "harystyleseze"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
+
+  # Docker Compose services
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
