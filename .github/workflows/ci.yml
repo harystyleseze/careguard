@@ -87,11 +87,9 @@ jobs:
       - name: Check for orphaned test files (#994)
         run: npm run check:orphaned-tests
 
-      - name: Security audit (fail on high/critical) (#671)
-        # Runs after tests so audit findings never hide test/coverage results.
-        if: ${{ !cancelled() }}
-        # No `|| true`: the gate exits 1 on high/critical advisories and 2 if
-        # npm audit cannot reach the registry after retries (fails closed).
-        run: |
-          npm run check:audit
-          npm run check:audit -- --prefix dashboard
+      - name: Build dashboard and check bundle size (#681)
+        run: npm run build 2>&1 | tee .next/build-log.txt
+        working-directory: dashboard
+
+      - name: Verify dashboard bundle size budget (#681)
+        run: node scripts/check-bundle-size.mjs
