@@ -37,7 +37,7 @@ services:
   prometheus:
     # Keep the same pin as docker-compose.yml so the override does not drift
     # onto an untested upstream release.
-    image: prom/prometheus:v2.55.0@sha256:378f4e03703557d1c6419e6caccf922f96e6d88a530f7431d66a4c4f4b1000fe
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: careguard-prometheus
     ports:
       - "127.0.0.1:9090:9090"
