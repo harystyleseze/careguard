@@ -58,6 +58,7 @@ services:
     volumes:
       # Persist data/ across rebuilds so spending history & audit log survive.
       - ./data:/app/data
+    # Mirrors Dockerfile HEALTHCHECK timings; Compose overrides the image probe here.
     healthcheck:
       test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:3004/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\""]
       interval: 10s

@@ -5,16 +5,112 @@ on:
     tags:
       - 'v*'
 
+# Serialize tag releases so concurrent v* pushes cannot race on GitHub Release
+# asset uploads or produce conflicting CHANGELOG updates (#716).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_type }}
+  cancel-in-progress: false
+
+# Least-privilege default: grant write scopes strictly per job (#716).
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
+  build-release-artifacts:
+    name: Build reproducible SBOM & checksums
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Build reproducible source archive
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          # git archive + gzip -n produces a bit-for-bit reproducible tarball for the tag commit.
+          git archive --format=tar --prefix="careguard-${TAG_NAME}/" HEAD | gzip -n > "careguard-${TAG_NAME}.tar.gz"
+
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: careguard-${{ github.ref_name }}-sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Normalize CycloneDX SBOM for reproducibility
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          COMMIT_ISO="$(git log -1 --format=%cI HEAD)"
+          export COMMIT_ISO
+          node -e '
+            const crypto = require("node:crypto");
+            const fs = require("node:fs");
+            const file = `careguard-${process.env.TAG_NAME}-sbom.cdx.json`;
+            const bom = JSON.parse(fs.readFileSync(file, "utf8"));
+            const hash = crypto
+              .createHash("sha256")
+              .update(`${process.env.COMMIT_SHA}:${process.env.TAG_NAME}`)
+              .digest("hex");
+            const uuid = [
+              hash.slice(0, 8),
+              hash.slice(8, 12),
+              "5" + hash.slice(13, 16),
+              ((parseInt(hash.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, "0") + hash.slice(18, 20),
+              hash.slice(20, 32),
+            ].join("-");
+            bom.serialNumber = `urn:uuid:${uuid}`;
+            if (bom.metadata && typeof bom.metadata === "object") {
+              bom.metadata.timestamp = new Date(process.env.COMMIT_ISO).toISOString();
+            }
+            if (Array.isArray(bom.components)) {
+              bom.components.sort((a, b) =>
+                String(a["bom-ref"] || a.purl || a.name || "").localeCompare(
+                  String(b["bom-ref"] || b.purl || b.name || "")
+                )
+              );
+            }
+            if (Array.isArray(bom.dependencies)) {
+              bom.dependencies.sort((a, b) =>
+                String(a.ref || "").localeCompare(String(b.ref || ""))
+              );
+              for (const dep of bom.dependencies) {
+                if (Array.isArray(dep.dependsOn)) dep.dependsOn.sort();
+              }
+            }
+            fs.writeFileSync(file, JSON.stringify(bom, null, 2) + "\n");
+          '
+
+      - name: Generate SHA-256 checksums
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          LC_ALL=C sha256sum             "careguard-${TAG_NAME}.tar.gz"             "careguard-${TAG_NAME}-sbom.cdx.json"             > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-assets-${{ github.ref_name }}
+          path: |
+            careguard-${{ github.ref_name }}.tar.gz
+            careguard-${{ github.ref_name }}-sbom.cdx.json
+            SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error
+
   draft-release:
-    name: Draft GitHub Release
+    name: Draft GitHub Release & Attach Assets
+    needs: build-release-artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -35,93 +131,37 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RENDER_DEPLOY_URL: ${{ vars.RENDER_DEPLOY_URL || 'https://careguard.onrender.com' }}
 
-  sign-and-upload-assets:
-    name: Build, sign, and attach release artifacts
-    needs: draft-release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Keyless OIDC signing (id-token: write) is scoped exclusively to this job.
-    permissions:
-      contents: write
-      id-token: write
-    env:
-      TAG: ${{ needs.draft-release.outputs.tag-name }}
-    steps:
-      - name: Checkout tag
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          persist-credentials: false
+          name: release-assets-${{ github.ref_name }}
+          path: release-assets
 
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies and build
-        run: |
-          npm ci
-          npm run build
-          cp services/bill-audit-api/duplicates-allowlist.json dist/services/bill-audit-api/duplicates-allowlist.json
-          cp services/bill-audit-api/audit_thresholds.json dist/services/bill-audit-api/audit_thresholds.json
-
-      - name: Package build archive
-        run: |
-          mkdir -p release-assets
-          tar -czf "release-assets/careguard-${TAG}.tar.gz" dist package.json package-lock.json README.md CHANGELOG.md
-
-      - name: Generate SPDX SBOM
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          path: .
-          format: spdx-json
-          output-file: release-assets/careguard-${{ needs.draft-release.outputs.tag-name }}-sbom.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
-
-      - name: Generate SHA-256 checksums
-        run: |
-          cd release-assets
-          sha256sum "careguard-${TAG}.tar.gz" "careguard-${TAG}-sbom.spdx.json" > SHA256SUMS.txt
-
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-
-      - name: Sign release artifacts with Cosign (keyless OIDC)
-        run: |
-          for file in             "release-assets/careguard-${TAG}.tar.gz"             "release-assets/careguard-${TAG}-sbom.spdx.json"             "release-assets/SHA256SUMS.txt"; do
-            cosign sign-blob --yes --bundle "${file}.sigstore.json" "${file}"
-          done
-
-      - name: Attach artifacts and signatures to GitHub Release
+      - name: Attach SBOM, archive, and SHA-256 checksums to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          gh release upload "${TAG}"             "release-assets/careguard-${TAG}.tar.gz"             "release-assets/careguard-${TAG}.tar.gz.sigstore.json"             "release-assets/careguard-${TAG}-sbom.spdx.json"             "release-assets/careguard-${TAG}-sbom.spdx.json.sigstore.json"             "release-assets/SHA256SUMS.txt"             "release-assets/SHA256SUMS.txt.sigstore.json"             --clobber
+          gh release upload "${TAG_NAME}"             "release-assets/careguard-${TAG_NAME}.tar.gz"             "release-assets/careguard-${TAG_NAME}-sbom.cdx.json"             "release-assets/SHA256SUMS.txt"             --clobber
 
-      - name: Write verification instructions to job summary
-        run: |
           {
-            echo "### Release artifacts (${TAG})"
+            echo "### Release attachments (${TAG_NAME})"
             echo ""
-            echo "Verify any downloaded release asset with Cosign:"
-            echo ""
-            echo '```sh'
-            echo "cosign verify-blob careguard-${TAG}.tar.gz \"
-            echo "  --bundle careguard-${TAG}.tar.gz.sigstore.json \"
-            echo "  --certificate-identity-regexp '^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/v' \"
-            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'
+            cat release-assets/SHA256SUMS.txt
+            echo '```'
+            echo ""
+            echo "Verify locally with: \`sha256sum -c SHA256SUMS.txt\` (see \`docs/release/versioning.md\`)."
           } >> "$GITHUB_STEP_SUMMARY"
 
   update-changelog:
-    name: Update CHANGELOG.md
+    name: Open CHANGELOG.md PR
     runs-on: ubuntu-latest
-    needs: draft-release
     timeout-minutes: 10
+    needs: draft-release
     permissions:
       contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -133,8 +173,30 @@ jobs:
           latest-changelog: ${{ needs.draft-release.outputs.release-body }}
           release-notes-heading: ${{ needs.draft-release.outputs.tag-name }}
 
-      - uses: stefanzweifel/git-auto-commit-action@b863ae1933cb653a53c021fe36dbb774e1fb9403 # v5
-        with:
-          commit_message: "chore: update CHANGELOG.md for ${{ needs.draft-release.outputs.tag-name }}"
-          file_pattern: CHANGELOG.md
-          branch: main
+      - name: Open Pull Request for CHANGELOG.md update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.draft-release.outputs.tag-name }}
+        run: |
+          if git diff --quiet -- CHANGELOG.md; then
+            echo "No CHANGELOG.md changes to commit for ${TAG_NAME}."
+            exit 0
+          fi
+
+          BRANCH="chore/changelog-${TAG_NAME}"
+          PR_TITLE="chore(release): update CHANGELOG.md for ${TAG_NAME}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add -- CHANGELOG.md
+          git commit -m "$PR_TITLE"
+          git push --force-with-lease origin "$BRANCH"
+
+          existing_pr="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing_pr" ]; then
+            echo "Updated existing CHANGELOG PR #$existing_pr for ${TAG_NAME}."
+          else
+            gh pr create               --base main               --head "$BRANCH"               --title "$PR_TITLE"               --body "Automated \`CHANGELOG.md\` update for release \`${TAG_NAME}\`."
+          fi
