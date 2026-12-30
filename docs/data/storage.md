@@ -4,6 +4,8 @@
 
 Runtime state written by the CareGuard agent is stored under `data/`. This directory is excluded from version control via `.gitignore`. Never commit files under `data/` to git.
 
+For the architectural rationale, owning modules, trade-offs, and revisit triggers behind using JSON/JSONL files rather than a database, see [ADR 0001: JSON File Storage Over Database](../adr/0001-file-storage.md).
+
 ## Directory Layout
 
 ```

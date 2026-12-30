@@ -66,10 +66,26 @@ describe("extractX402TxHash", () => {
     expect(result).toBe("c".repeat(64));
   });
 
-  it("should return undefined when no header is present", () => {
+  it("should return TX_HASH_EXTRACTION_FAILED when no payment response header is present", () => {
     const headers = new Headers();
     const result = extractX402TxHash({ headers } as Response);
-    expect(result).toBeUndefined();
+    expect(result).toBe(TX_HASH_EXTRACTION_FAILED);
+  });
+
+  it("should fall back to X-PAYMENT-RESPONSE when PAYMENT-RESPONSE is missing", () => {
+    mockDecode.mockImplementation(() => { throw new Error("decode failed"); });
+    const hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+    const headers = new Headers();
+    headers.set("X-PAYMENT-RESPONSE", hash);
+    const result = extractX402TxHash({ headers } as Response);
+    expect(result).toBe(hash);
+  });
+
+  it("should return TX_HASH_EXTRACTION_FAILED for malformed empty header value", () => {
+    const headers = new Headers();
+    headers.set("PAYMENT-RESPONSE", "   ");
+    const result = extractX402TxHash({ headers } as Response);
+    expect(result).toBe(TX_HASH_EXTRACTION_FAILED);
   });
 
   it("should return TX_HASH_EXTRACTION_FAILED when decoded has no transaction field", () => {

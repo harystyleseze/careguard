@@ -416,7 +416,7 @@ export function MedicationsTab({
                       : undefined,
                     sideEffectEntries: Object.values(entries).flat(),
                   },
-                  { recipient },
+                  { recipient, locale },
                 );
               }}
               disabled={!hasPriceResults}

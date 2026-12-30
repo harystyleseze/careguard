@@ -182,7 +182,7 @@ export function ActivityTab({
       pagination.total > allTransactions.length;
 
     if (!hasUnloadedPages) {
-      downloadTransactionPDF(allTransactions, spending, { recipient });
+      downloadTransactionPDF(allTransactions, spending, { recipient, locale });
       return;
     }
 
@@ -191,11 +191,12 @@ export function ActivityTab({
       const full = await fetchAllTransactions!();
       downloadTransactionPDF(full.length > 0 ? full : allTransactions, spending, {
         recipient,
+        locale,
       });
     } catch {
       // Fall back to the visible page rather than leaving the caregiver with
       // no report at all.
-      downloadTransactionPDF(allTransactions, spending, { recipient });
+      downloadTransactionPDF(allTransactions, spending, { recipient, locale });
     } finally {
       setPreparingReport(false);
     }
@@ -330,6 +331,7 @@ export function ActivityTab({
                 onClick={() =>
                   downloadTransactionPDF(allTransactions, spending, {
                     recipient,
+                    locale,
                   })
                 }
                 className="px-3 py-1.5 bg-sky-50 text-sky-700 rounded-lg text-xs font-medium hover:bg-sky-100 active:bg-sky-200 cursor-pointer transition-all"
@@ -378,7 +380,7 @@ export function ActivityTab({
           )}
           {auditEvents.length > 0 && (
             <button
-              onClick={() => downloadAuditLogPDF(auditEvents, { recipient })}
+              onClick={() => downloadAuditLogPDF(auditEvents, { recipient, locale })}
               className="px-3 py-1.5 bg-violet-50 text-violet-700 rounded-lg text-xs font-medium hover:bg-violet-100 active:bg-violet-200 cursor-pointer transition-all"
             >
               Audit Report
