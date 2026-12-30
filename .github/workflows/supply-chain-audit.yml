@@ -54,7 +54,7 @@ jobs:
 
       - name: Upload OSV SARIF
         if: always() && hashFiles('osv-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@70c165ac82ca0e33a10e9741508dd0ccb4dcf080 # v3.31.9
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3.31.9
         with:
           sarif_file: osv-results.sarif
           category: osv-scanner
